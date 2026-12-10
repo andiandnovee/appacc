@@ -69,7 +69,7 @@ function makeRow(fields: {
     fields.taxCode,
     null,
     null,
-    null,
+    formatDateSAP(fields.postingDate),
     null,
     null,
     null,

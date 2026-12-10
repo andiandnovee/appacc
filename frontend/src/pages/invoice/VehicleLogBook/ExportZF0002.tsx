@@ -319,12 +319,12 @@ export function buildZf0002Rows({
           "DN", // U
           text50, // V
           null, // W
-          null,
-          null,
-          null,
-          null,
-          null,
-          null, // X-AC
+          null, // X
+          null, // Y
+          postingDateStr, // Z - Base Line Date
+          null, // AA
+          null, // AB
+          null, // AC
         ]);
       } else {
         // ── Debet ke COST CENTER (perjalanan dinas) ──
@@ -353,12 +353,12 @@ export function buildZf0002Rows({
           null, // U
           text50, // V
           null, // W
-          null,
-          null,
-          null,
-          null,
-          null,
-          null, // X-AC
+          null, // X
+          null, // Y
+          postingDateStr, // Z - Base Line Date
+          null, // AA
+          null, // AB
+          null, // AC
         ]);
       }
     }
@@ -392,12 +392,12 @@ export function buildZf0002Rows({
       assignmentCredit, // U
       text50Credit, // V
       "I0", // W
-      null,
-      null,
-      null,
-      null,
-      null,
-      null, // X-AC
+      null, // X
+      null, // Y
+      postingDateStr, // Z - Base Line Date
+      null, // AA
+      null, // AB
+      null, // AC
     ]);
   });
 

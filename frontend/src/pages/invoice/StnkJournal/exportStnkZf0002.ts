@@ -132,7 +132,7 @@ function makeRow(fields: {
     fields.taxCode,
     null,
     null,
-    null,
+    fields.postingDateStr,
     null,
     null,
     null,

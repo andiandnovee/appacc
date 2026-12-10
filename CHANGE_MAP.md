@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-10 — Pengisian Base Line Date pada seluruh export ZF0002
+
+- **Ringkasan:** kolom `Base Line Date` (kolom `Z` / index 25) pada seluruh export upload SAP ZF0002 (`.xlsx` dan `.txt`) kini diisi sama dengan `Posting Date` (format `DD.MM.YYYY`), menggantikan nilai `null` sebelumnya.
+- **Modul/file:** `frontend/src/pages/invoice/VehicleLogBook/ExportZF0002.tsx`, `frontend/src/pages/invoice/StnkJournal/exportStnkZf0002.ts`, `frontend/src/pages/invoice/DebetNota/exportDebetNotaZf0002.ts`, serta artefak `frontend/dist`.
+- **Dampak API/database/dependency:** tidak ada perubahan API, database, atau dependency; kontrak baris output export ZF0002 pada ketiga modul diperbarui.
+- **Status/verifikasi:** ESLint pada ketiga file sumber lolos tanpa error/warning dan production build frontend (`vite build`) berhasil.
+
 ## 2026-10-30 — Master GL account untuk generator jurnal biaya
 
 - **Ringkasan:** menambahkan migration tabel `gl_accounts` dan seeder berisi 791 akun dari `backend/gl_accounts.sql`; `DatabaseSeeder` kini menjalankan seeder tersebut.
