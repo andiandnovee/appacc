@@ -489,10 +489,21 @@ export default function F53HelperPage() {
   }, [canGenerate, generating, handleGenerate, toggleAll]);
 
   // ── Select options ────────────────────────────
-  const companyOptions = companies.map((c) => ({
-    value: c.id,
-    label: `${c.id} — ${c.name}`,
-  }));
+  const companyOptions = useMemo(
+    () =>
+      [...companies]
+        .sort((a, b) =>
+          String(a.id ?? "").localeCompare(String(b.id ?? ""), undefined, {
+            numeric: true,
+            sensitivity: "base",
+          }),
+        )
+        .map((c) => ({
+          value: c.id,
+          label: `${c.id} — ${c.name}`,
+        })),
+    [companies],
+  );
   const stageOptions = stages.map((s) => ({
     value: String(s.id),
     label: s.name,
