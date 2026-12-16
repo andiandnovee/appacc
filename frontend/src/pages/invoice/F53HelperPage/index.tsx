@@ -497,10 +497,21 @@ export default function F53HelperPage() {
     value: String(s.id),
     label: s.name,
   }));
-  const busAreaOptions = busAreas.map((b) => ({
-    value: String(b.id),
-    label: `${b.sap_id} — ${b.name}`,
-  }));
+  const busAreaOptions = useMemo(
+    () =>
+      [...busAreas]
+        .sort((a, b) =>
+          String(a.sap_id ?? "").localeCompare(String(b.sap_id ?? ""), undefined, {
+            numeric: true,
+            sensitivity: "base",
+          }),
+        )
+        .map((b) => ({
+          value: String(b.id),
+          label: `${b.sap_id} — ${b.name}`,
+        })),
+    [busAreas],
+  );
 
   const vendorFetchOptions = canFetch
     ? {
@@ -722,7 +733,10 @@ export default function F53HelperPage() {
                 <Info size={13} /> Preview field SAP
               </div>
               <div className={styles.sapPreviewGrid}>
-                <SapField label="BKPF-BKTXT" value={headerText || "—"} />
+                <SapField
+                  label="BKPF-BKTXT"
+                  value={headerText ? headerText.toUpperCase() : "—"}
+                />
                 <SapField label="BKPF-BUKRS" value={activeCompany?.id ?? "—"} />
                 <SapField
                   label="BSEG-GSBER"
@@ -738,7 +752,7 @@ export default function F53HelperPage() {
                   label="RF05A-AUGTX"
                   value={
                     stageText && selectedVendorName
-                      ? `TAG ${stageText}/${selectedVendorName}`
+                      ? `TAG ${stageText}/${selectedVendorName}`.toUpperCase()
                       : "—"
                   }
                 />

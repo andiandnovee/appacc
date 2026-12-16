@@ -141,31 +141,43 @@ export function downloadF53({
   skipScreen = false,
   skipDoc = false,
 }: F53Params): void {
+  const toSapUpper = (value?: string | null): string =>
+    String(value ?? "").toUpperCase();
+
   const sapDocDate  = toSapDate(docDate);
   const sapPostDate = toSapDate(postingDate);
   const sapAmount   = toSapAmount(totalAmount);
 
-  const augtx = augtxOverride ?? `TAG ${stageText ?? ""}/${vendorName}`;
-  const sgtxt = sgtxtOverride ?? `BYR TAG ${stageText ?? ""}/${vendorName}`;
-  const xblnr = xblnrOverride ?? vendorName;
+  const sapCompanyCode  = toSapUpper(companyCode);
+  const sapBusinessArea = toSapUpper(businessArea);
+  const sapBankAccount  = toSapUpper(bankAccount);
+  const sapHeaderText   = toSapUpper(headerText);
+  const sapVendorName   = toSapUpper(vendorName);
+  const sapVendorSapId  = toSapUpper(vendorSapId);
+  const sapStageText    = toSapUpper(stageText);
+
+  const augtx = toSapUpper(augtxOverride ?? `TAG ${sapStageText}/${sapVendorName}`);
+  const sgtxt = toSapUpper(sgtxtOverride ?? `BYR TAG ${sapStageText}/${sapVendorName}`);
+  const xblnr = toSapUpper(xblnrOverride ?? sapVendorName);
+  const zuonr = toSapUpper(sZUONR || "PO");
 
   // Bangun array field, RF05A-XPOS1 hanya dimasukkan kalau skipDoc=true
   const fieldList = [
     `BKPF-BLDAT=${sapDocDate}`,
     `BKPF-WAERS=IDR`,
     `BKPF-BLART=KZ`,
-    `BKPF-BUKRS=${companyCode}`,
+    `BKPF-BUKRS=${sapCompanyCode}`,
     `BKPF-BUDAT=${sapPostDate}`,
     `BKPF-XBLNR=${xblnr}`,
-    `BKPF-BKTXT=${headerText}`,
-    `RF05A-KONTO=${bankAccount}`,
-    `BSEG-GSBER=${businessArea}`,
+    `BKPF-BKTXT=${sapHeaderText}`,
+    `RF05A-KONTO=${sapBankAccount}`,
+    `BSEG-GSBER=${sapBusinessArea}`,
     `BSEG-WRBTR=${sapAmount}`,
     `BSEG-VALUT=${sapPostDate}`,
     `RF05A-AUGTX=${augtx}`,
     `BSEG-SGTXT=${sgtxt}`,
-    `BSEG-ZUONR=${sZUONR || "PO"}`,
-    `RF05A-AGKON=${vendorSapId}`,
+    `BSEG-ZUONR=${zuonr}`,
+    `RF05A-AGKON=${sapVendorSapId}`,
     ...(skipDoc ? ["RF05A-XPOS1=X"] : []),
     `RF05A-XAUTS=X`,
   ];
@@ -179,14 +191,14 @@ export function downloadF53({
     "[System]", "Name=P08", `Description=${sapServer}`, "Client=800",
     "[User]", `Name=${sapUser}`, "Language=EN",
     "[Function]",
-    `Title=P08(1)800 F-53 Payment ${businessArea} ${vendorName}`,
+    `Title=P08(1)800 F-53 Payment ${sapBusinessArea} ${sapVendorName}`,
     `Command=${command}`,
     "Type=SystemCommand", "[Configuration]", "[Options]", "Reuse=1",
   ].join("\n");
 
-  const safeName = vendorName.replace(/[\\/:*?"<>|]/g, "_").slice(0, 30);
+  const safeName = sapVendorName.replace(/[\\/:*?"<>|]/g, "_").slice(0, 30);
   const dateStr  = toSapDate(postingDate).replace(/\./g, "");
-  createSapFile(`F53 ${businessArea} ${safeName} ${dateStr}.sap`, content);
+  createSapFile(`F53 ${sapBusinessArea} ${safeName} ${dateStr}.sap`, content);
 }
 
 // ─────────────────────────────────────────────────────────────
