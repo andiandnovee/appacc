@@ -1,11 +1,11 @@
 {
     "schema_version": 2,
-    "commit": "0a8fb15a9628621f52c654cc0c94c62138771e4e",
-    "indexed_at": "2026-11-02T06:40:42Z",
+    "commit": "396de201cb46c35fabf640da764a00498c0af712",
+    "indexed_at": "2026-12-23T04:42:16Z",
     "project": "var-www-html-appacc",
-    "nodes": 2513,
-    "edges": 5905,
+    "nodes": 2563,
+    "edges": 5965,
     "original_size": 8323072,
-    "compressed_size": 1662347,
+    "compressed_size": 1676918,
     "compression_level": 3
 }
