@@ -805,7 +805,7 @@ const LogbookSummarySection = forwardRef<LogbookSummarySectionRef, Props>(
             </div>
             <div className={styles.selectedMetric}>
               <span className={styles.selectedMetricLabel}>
-                Last KM (All Time)
+                Last KM (Sebelumnya)
               </span>
               <div className={styles.selectedLastKm}>
                 <strong>
@@ -888,7 +888,7 @@ const LogbookSummarySection = forwardRef<LogbookSummarySectionRef, Props>(
                             <th className={styles.thRight}>Total KM</th>
                             <th className={styles.thRight}>KM Akhir Periode</th>
                             <th className={styles.thRight}>
-                              Last KM (All Time)
+                              Last KM (Sebelumnya)
                             </th>
                             <th className={styles.thRight}>Baris</th>
                             <th>Status</th>

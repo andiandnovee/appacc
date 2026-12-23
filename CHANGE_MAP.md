@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-23 — Perubahan sumber nilai Last KM pada logbook kendaraan
+
+- **Ringkasan:** perhitungan `last_km` per cost center pada `VehicleLogbookController::summary()` dan `lastKm()` diubah dari `end_km` tertinggi lintas waktu menjadi input terakhir (`year DESC, month DESC, updated_at DESC, id DESC`) pada periode sebelum bulan/tahun yang dipilih (atau periode sebelumnya terakhir yang memiliki data). Label UI ringkasan logbook disesuaikan dari `Last KM (All Time)` menjadi `Last KM (Sebelumnya)`.
+- **Modul/file:** `backend/app/Http/Controllers/Api/VehicleLogbookController.php`, `frontend/src/pages/invoice/VehicleLogBook/LogbookSummarySection.tsx`, serta artefak `frontend/dist`.
+- **Dampak API/database/dependency:** tidak ada perubahan bentuk respons API, schema database, atau dependency; `lastKm()` kini menerima parameter opsional `month` dan `year` (route masih belum terdaftar seperti sebelumnya).
+- **Status/verifikasi:** `php -l` lulus, ESLint pada `LogbookSummarySection.tsx` lulus tanpa error (1 warning lama `todayInputValue`), dan production build frontend (`vite build`) berhasil.
+
 ## 2026-12-10 — Pengisian Base Line Date pada seluruh export ZF0002
 
 - **Ringkasan:** kolom `Base Line Date` (kolom `Z` / index 25) pada seluruh export upload SAP ZF0002 (`.xlsx` dan `.txt`) kini diisi sama dengan `Posting Date` (format `DD.MM.YYYY`), menggantikan nilai `null` sebelumnya.

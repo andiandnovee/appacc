@@ -564,7 +564,7 @@ private function checkContinuity(int $headerId): array
             ->get()
             ->keyBy('vehicle_cost_header_id');
 
-        // ── Last KM per cost_center (lintas waktu, end_km tertinggi) ─────────
+        // ── Last KM per cost_center (input terakhir bulan sebelumnya / yang ada data) ──
         // 1. Kumpulkan semua cost_center unik dari kendaraan di bus area ini
         $allCostCenters = $vehicles
             ->pluck('cost_center')
@@ -589,13 +589,23 @@ private function checkContinuity(int $headerId): array
                 $siblingIdsByCc[$s->cost_center][] = $s->id;
             }
 
-            // 3. Untuk tiap cost_center, ambil header dengan end_km tertinggi
+            // 3. Untuk tiap cost_center, ambil header periode terakhir sebelum bulan/tahun terpilih
             foreach ($siblingIdsByCc as $cc => $ids) {
                 $row = DB::table('vehicle_cost_headers')
                     ->whereIn('vehicle_id', $ids)
                     ->whereNotNull('end_km')
                     ->whereNull('deleted_at')
-                    ->orderByDesc('end_km')
+                    ->where(function ($q) use ($year, $month) {
+                        $q->where('year', '<', $year)
+                            ->orWhere(function ($q2) use ($year, $month) {
+                                $q2->where('year', $year)
+                                    ->where('month', '<', $month);
+                            });
+                    })
+                    ->orderByDesc('year')
+                    ->orderByDesc('month')
+                    ->orderByDesc('updated_at')
+                    ->orderByDesc('id')
                     ->select('end_km', 'month', 'year')
                     ->first();
 
@@ -629,7 +639,7 @@ private function checkContinuity(int $headerId): array
                     'detail_count'   => $stats ? (int) $stats->detail_count : 0,
                     'is_balanced'    => $isBalanced,
                     'current_end_km' => $header->end_km,          // KM akhir periode ini
-                    'last_km'        => $lastKmInfo['last_km'],    // KM tertinggi all-time per CC
+                    'last_km'        => $lastKmInfo['last_km'],    // KM akhir input terakhir periode sebelumnya per CC
                     'last_km_month'  => $lastKmInfo['month'],
                     'last_km_year'   => $lastKmInfo['year'],
                 ];
@@ -984,16 +994,20 @@ if (!empty($payload['details'])) {
 
     /**
  * GET /vehicles/logbook/last-km
- * KM akhir tertinggi dari semua header kendaraan yang memiliki
- * cost_center yang sama dengan kendaraan terpilih (lintas waktu).
+ * KM akhir dari input terakhir bulan sebelumnya (atau periode sebelumnya
+ * yang memiliki data) untuk semua kendaraan dengan cost_center yang sama.
  *
  * Query params:
  *   vehicle_id : int
+ *   month      : int (opsional)
+ *   year       : int (opsional)
  */
 public function lastKm(Request $request)
 {
     $request->validate([
         'vehicle_id' => 'required|integer|exists:vehicles,id',
+        'month'      => 'nullable|integer|min:1|max:12',
+        'year'       => 'nullable|integer|min:2000|max:2099',
     ]);
 
     $vehicle = DB::table('vehicles')
@@ -1011,12 +1025,29 @@ public function lastKm(Request $request)
         ->whereNull('deleted_at')
         ->pluck('id');
 
-    // Header dengan end_km tertinggi di antara sibling
-    $row = DB::table('vehicle_cost_headers')
+    $query = DB::table('vehicle_cost_headers')
         ->whereIn('vehicle_id', $siblingIds)
         ->whereNotNull('end_km')
-        ->whereNull('deleted_at')
-        ->orderByDesc('end_km')
+        ->whereNull('deleted_at');
+
+    if ($request->filled('month') && $request->filled('year')) {
+        $month = (int) $request->month;
+        $year  = (int) $request->year;
+        $query->where(function ($q) use ($year, $month) {
+            $q->where('year', '<', $year)
+                ->orWhere(function ($q2) use ($year, $month) {
+                    $q2->where('year', $year)
+                        ->where('month', '<', $month);
+                });
+        });
+    }
+
+    // Header periode terbaru (input terakhir) di antara sibling
+    $row = $query
+        ->orderByDesc('year')
+        ->orderByDesc('month')
+        ->orderByDesc('updated_at')
+        ->orderByDesc('id')
         ->select('end_km', 'month', 'year', 'vehicle_id')
         ->first();
 
