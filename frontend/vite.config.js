@@ -10,7 +10,8 @@ function firebaseMessagingConfig(config) {
   let root
   let outDir
 
-  const renderWorker = () => workerTemplate.replace('__FIREBASE_CONFIG__', body)
+  const renderWorker = () =>
+    workerTemplate.replace('firebase.initializeApp(__FIREBASE_CONFIG__)', `firebase.initializeApp(${body})`)
 
   return {
     name: 'firebase-messaging-config',
