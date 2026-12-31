@@ -505,6 +505,20 @@ export default function OperationalCalendarPage() {
     return s;
   }, [invoicePeriods]);
 
+  const currentMonthInvoicePeriods = useMemo(() => {
+    const period = calendarStyle === "operational" ? activeMonthPeriod : null;
+    return invoicePeriods.filter((p) => {
+      const allDates = p.paymentDate ? [...p.receiptDates, p.paymentDate] : p.receiptDates;
+      if (period) {
+        return allDates.some((d) => d >= period.start && d <= period.end);
+      }
+      return allDates.some((d) => {
+        const dt = parseDateStr(d);
+        return dt.getFullYear() === year && dt.getMonth() === monthIndex;
+      });
+    });
+  }, [calendarStyle, activeMonthPeriod, invoicePeriods, year, monthIndex]);
+
   const invoiceEventStats = useMemo(() => {
     const count = events.filter((ev) => (ev.source ?? "").startsWith(INVOICE_EVENT_SOURCE)).length;
     return { total: count, periods: invoicePeriods.length };
@@ -1661,6 +1675,31 @@ export default function OperationalCalendarPage() {
             ) : (
               <div className={styles.sideEvents}>
                 {selectedDayEvents.map(renderAgendaCard)}
+              </div>
+            )}
+
+            {currentMonthInvoicePeriods.length > 0 && (
+              <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px solid var(--border-default, #e2e8f0)" }}>
+                <span className={styles.formLabel} style={{ fontSize: "0.78rem" }}>
+                  Periode Invoice ({MONTH_NAMES[monthIndex]} {year})
+                </span>
+                {currentMonthInvoicePeriods.map((invPeriod) => {
+                  const isActive = activeInvoicePeriod?.name === invPeriod.name;
+                  return (
+                    <button
+                      key={`side-inv-${invPeriod.name}`}
+                      type="button"
+                      className={isActive ? styles.miniAgendaInvoice : styles.miniAgendaInvoiceInactive}
+                      onClick={() => handleSelectDate(invPeriod.start)}
+                    >
+                      <span className={styles.miniAgendaTitle}>
+                        {isActive ? "● Aktif: " : ""}
+                        {invPeriod.name} ({formatDayMonthShort(invPeriod.start)}–{formatDayMonthShort(invPeriod.end)})
+                        {invPeriod.paymentDate ? ` · Bayar ${formatDayMonthShort(invPeriod.paymentDate)}` : ""}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
