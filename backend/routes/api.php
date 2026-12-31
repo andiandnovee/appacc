@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\F53ImportController;
 use App\Http\Controllers\Api\GLAccountController;
 use App\Http\Controllers\Api\InvoiceReceiptController;
+use App\Http\Controllers\Api\OperationalEventController;
 use App\Http\Controllers\Api\PgrController;
 use App\Http\Controllers\Api\PphImportController;
 use App\Http\Controllers\Api\SapImportController;
@@ -70,6 +71,17 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/unread-count', [AuditNotificationController::class, 'unreadCount']);
         Route::post('/read-all', [AuditNotificationController::class, 'markAllRead']);
         Route::post('/{id}/read', [AuditNotificationController::class, 'markRead']);
+    });
+
+    // Kalender Operasional & Agenda Pengingat
+    Route::prefix('calendar')->group(function () {
+        Route::get('events', [OperationalEventController::class, 'index']);
+        Route::post('events', [OperationalEventController::class, 'store']);
+        Route::post('events/bulk', [OperationalEventController::class, 'bulkStore']);
+        Route::get('events/{event}', [OperationalEventController::class, 'show']);
+        Route::put('events/{event}', [OperationalEventController::class, 'update']);
+        Route::delete('events/{event}', [OperationalEventController::class, 'destroy']);
+        Route::post('events/{event}/remind-now', [OperationalEventController::class, 'remindNow']);
     });
 
     // Dashboard

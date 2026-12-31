@@ -16,6 +16,7 @@ const Settings = lazy(() => import("./pages/general/Settings"));
 const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
 const AuditActivity = lazy(() => import("./pages/admin/AuditActivity"));
 const Notifications = lazy(() => import("./pages/notifications"));
+const OperationalCalendar = lazy(() => import("./pages/calendar"));
 const VendorManagement = lazy(() => import("./pages/invoice/VendorManagement"));
 //import SapPoImportPage from "./pages/sap/SapPoImportPage";
 const Stages = lazy(() => import("./pages/invoice/Stage"));
@@ -68,6 +69,7 @@ const App: FC = (): ReactElement => {
                 <Route path="/users" element={<Users />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/notifications" element={<Notifications />} />
+                <Route path="/calendar" element={<OperationalCalendar />} />
 
                 <Route path="/invoice/f53-helper" element={<F53HelperPage />} />
                 <Route path="/admin/users" element={<UserManagement />} />

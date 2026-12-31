@@ -17,6 +17,7 @@ import {
   BookOpen,
   History,
   Calculator,
+  CalendarDays,
 } from "lucide-react";
 import styles from "./Sidebar.module.css";
 import { DollarSign, HatGlassesIcon } from "lucide-react";
@@ -31,7 +32,10 @@ interface SidebarProps {
 const NAV_GROUPS = [
   {
     label: null,
-    items: [{ to: "/", icon: LayoutDashboard, label: "Dashboard", end: true }],
+    items: [
+      { to: "/", icon: LayoutDashboard, label: "Dashboard", end: true },
+      { to: "/calendar", icon: CalendarDays, label: "Kalender Operasional" },
+    ],
   },
   {
     label: "Penerimaan Invoice",
