@@ -21,7 +21,7 @@ import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import Modal from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
-import { disableWebPush, enableWebPush } from "../../lib/webPush";
+import { disableWebPush, enableWebPush, isWebPushRegistered } from "../../lib/webPush";
 import styles from "./Calendar.module.css";
 
 type EventCategory = "holiday" | "closing" | "operational" | "reminder";
@@ -307,7 +307,13 @@ export default function OperationalCalendarPage() {
   const [bulkSaving, setBulkSaving] = useState<boolean>(false);
 
   const [pushPermission, setPushPermission] = useState(
-    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+    typeof Notification === "undefined"
+      ? "unsupported"
+      : isWebPushRegistered()
+        ? "granted"
+        : Notification.permission === "denied"
+          ? "denied"
+          : "default",
   );
   const [pushBusy, setPushBusy] = useState(false);
 
@@ -737,7 +743,7 @@ export default function OperationalCalendarPage() {
     try {
       if (pushPermission === "granted") {
         await disableWebPush();
-        setPushPermission(Notification.permission);
+        setPushPermission("default");
         addToast({ variant: "success", title: "Notifikasi push dinonaktifkan di browser ini." });
       } else {
         const permission = await enableWebPush();

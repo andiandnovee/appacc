@@ -5,7 +5,7 @@ import api from "../../api/axios";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import { useToast } from "../../components/ui/Toast";
-import { disableWebPush, enableWebPush } from "../../lib/webPush";
+import { disableWebPush, enableWebPush, isWebPushRegistered } from "../../lib/webPush";
 import styles from "./Notifications.module.css";
 
 interface NotificationItem {
@@ -39,7 +39,13 @@ export default function NotificationsPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
   const [pushPermission, setPushPermission] = useState(
-    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+    typeof Notification === "undefined"
+      ? "unsupported"
+      : isWebPushRegistered()
+        ? "granted"
+        : Notification.permission === "denied"
+          ? "denied"
+          : "default",
   );
   const [pushBusy, setPushBusy] = useState(false);
 
@@ -97,7 +103,7 @@ export default function NotificationsPage() {
     try {
       if (pushPermission === "granted") {
         await disableWebPush();
-        setPushPermission(Notification.permission);
+        setPushPermission("default");
         addToast({ variant: "success", title: "Notifikasi push dinonaktifkan di browser ini." });
       } else {
         const permission = await enableWebPush();

@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Perbaikan registrasi ulang token web push FCM setelah login ulang
+
+- **Ringkasan:** memperbaiki status tombol **Push Aktif** pada `/notifications` dan `/calendar` agar mengecek ketersediaan token lokal (`isWebPushRegistered()`) selain izin browser, serta membuat `initializeForegroundPush()` otomatis mendaftarkan ulang device token FCM saat izin browser sudah `granted` namun token terhapus setelah logout. Sebelumnya `active_devices` tetap `0` setelah logout/login ulang meskipun UI menampilkan push aktif.
+- **Modul/file:** `frontend/src/lib/webPush.ts`, `frontend/src/pages/notifications/index.tsx`, `frontend/src/pages/calendar/index.tsx`, dan artefak `frontend/dist`.
+- **Dampak API/database/dependency:** tidak ada perubahan API, database, atau dependency.
+- **Status/verifikasi:** menunggu ESLint dan build frontend.
+
 ## 2026-12-31 — Perbaikan race condition OAuth callback Google ke `/login`
 
 - **Ringkasan:** mencegah `AuthProvider` memanggil `GET /api/auth/me` saat halaman `/auth/callback` dimuat dan mencegah `forceLogout()` pada interceptor Axios mengalihkan browser ke `/login` saat berada di `/login` atau `/auth/callback`. Sebelumnya, request `/auth/me` → `/auth/refresh` yang gagal (401 karena cookie belum terpasang) memaksa redirect ke `/login` sebelum `POST /api/auth/exchange` selesai.

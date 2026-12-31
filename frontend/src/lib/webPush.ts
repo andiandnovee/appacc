@@ -66,8 +66,23 @@ export async function enableWebPush(): Promise<"granted" | "denied" | "default" 
   return "granted";
 }
 
+export function isWebPushRegistered(): boolean {
+  return (
+    typeof Notification !== "undefined" &&
+    Notification.permission === "granted" &&
+    Boolean(localStorage.getItem(TOKEN_KEY))
+  );
+}
+
 export async function initializeForegroundPush(): Promise<void> {
-  if (!(await isSupported()) || Notification.permission !== "granted" || !localStorage.getItem(TOKEN_KEY)) {
+  if (!(await isSupported()) || Notification.permission !== "granted") {
+    return;
+  }
+
+  // Setelah logout & login ulang, izin browser masih "granted" tetapi token lokal/DB terhapus.
+  // Daftarkan ulang perangkat secara otomatis agar FCM tetap menerima push.
+  if (!localStorage.getItem(TOKEN_KEY)) {
+    await enableWebPush();
     return;
   }
 
