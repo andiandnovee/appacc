@@ -39,8 +39,11 @@ export const AuthProvider: FC<AuthProviderProps> = ({ children }) => {
 
   // Boot: cek token di storage, validasi ke /auth/me
   useEffect(() => {
-    // Kalau sudah di /login, skip — jangan trigger /auth/me
-    if (window.location.pathname === "/login") {
+    // Kalau sudah di /login atau /auth/callback, skip — jangan trigger /auth/me sebelum exchange selesai
+    if (
+      window.location.pathname === "/login" ||
+      window.location.pathname === "/auth/callback"
+    ) {
       setLoading(false);
       return;
     }

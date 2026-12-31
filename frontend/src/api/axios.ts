@@ -70,6 +70,8 @@ let isLoggingOut = false;
 
 const forceLogout = (): void => {
   if (isLoggingOut) return; // ← guard ini yang penting
+  const currentPath = window.location.pathname;
+  if (currentPath === "/login" || currentPath === "/auth/callback") return;
   isLoggingOut = true;
   if (!IS_PROD) clearToken();
   window.location.href = "/login";

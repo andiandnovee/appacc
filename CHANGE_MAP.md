@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Perbaikan race condition OAuth callback Google ke `/login`
+
+- **Ringkasan:** mencegah `AuthProvider` memanggil `GET /api/auth/me` saat halaman `/auth/callback` dimuat dan mencegah `forceLogout()` pada interceptor Axios mengalihkan browser ke `/login` saat berada di `/login` atau `/auth/callback`. Sebelumnya, request `/auth/me` → `/auth/refresh` yang gagal (401 karena cookie belum terpasang) memaksa redirect ke `/login` sebelum `POST /api/auth/exchange` selesai.
+- **Modul/file:** `frontend/src/hooks/useAuth.tsx`, `frontend/src/api/axios.ts`, dan artefak `frontend/dist`.
+- **Dampak API/database/dependency:** tidak ada perubahan API, database, atau dependency.
+- **Status/verifikasi:** menunggu ESLint dan build frontend.
+
 ## 2026-12-31 — Kalender Operasional & Tutup Buku Bulanan terintegrasi Push/FCM
 
 - **Ringkasan:** menambahkan fitur Kalender Operasional & Agenda Pengingat di `/calendar` (tampilan Bulanan dengan nomor minggu ISO, Tahunan 12 bulan, dan Daftar Agenda) dengan **style default Kalender Operasional (Tutup Buku)** yang memotong grid bulan & kartu 12 bulan tepat pada batas Buka–Tutup Buku (contoh: April 2027 = `05 Apr – 02 Mei`), serta toggle ke **Kalender Tahunan (Original)** standar masehi. Data default dari **PT. Indofood Sukses Makmur Tbk — Operational Calendar Year 2027** (17 libur nasional + 1 Semester Financial Report Closing pada 30 Juni 2027 + **12 jadwal Buka Buku & 12 Tutup Buku bulanan** pola 4–4–5) di-seed dengan target default seluruh user role `accounting`; seluruh Buka Buku, Tutup Buku, dan Closing masuk antrian pengingat **H-2 hari sebelumnya** pukul `08:00`. Panel tanggal menampilkan banner **Periode Buku aktif** secara otomatis dari pasangan event Buka–Tutup Buku. Modal **Tambah Kalender Tahun Baru** mendukung pemilihan rentang **Dari Week – Sampai Week** (W1–W53) per bulan yang langsung menghitung tanggal otomatis (termasuk edit manual jika ada pemotongan tengah minggu) dengan default antrian notif H-2.
