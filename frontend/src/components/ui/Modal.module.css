@@ -39,6 +39,15 @@
   animation: panelIn var(--duration-normal) var(--ease-out);
 }
 
+/* Form wrapper langsung di dalam Modal tetap ikut flex column agar Body scroll & Footer selalu terlihat */
+.panel > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 @keyframes panelIn {
   from {
     opacity: 0;
@@ -134,6 +143,7 @@
 /* ── Body (scrollable) ─────────────────────────────────────── */
 .body {
   flex: 1;
+  min-height: 0;
   padding: var(--space-6);
   overflow-y: auto;
   overscroll-behavior: contain;
