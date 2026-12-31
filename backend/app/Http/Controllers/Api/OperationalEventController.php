@@ -224,6 +224,48 @@ class OperationalEventController extends Controller
         ], 201);
     }
 
+    public function resetInvoiceSchedule(Request $request)
+    {
+        $user = $request->user();
+        $userRoles = $this->normalizedRoles($user);
+
+        if (! $this->canManageRoleScope($userRoles)) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses untuk mereset jadwal penerimaan invoice.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'from_date' => ['nullable', 'date'],
+            'year' => ['nullable', 'integer', 'min:2020', 'max:2100'],
+            'target_role' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $targetRole = strtolower(trim($validated['target_role'] ?? 'accounting'));
+
+        $query = OperationalEvent::query()
+            ->where('scope', 'role')
+            ->where('target_role', $targetRole)
+            ->where('source', 'like', 'Jadwal Penerimaan Invoice%');
+
+        if (! empty($validated['from_date'])) {
+            $query->whereDate('event_date', '>=', $validated['from_date']);
+        }
+
+        if (! empty($validated['year'])) {
+            $query->whereYear('event_date', (int) $validated['year']);
+        }
+
+        $deleted = $query->delete();
+
+        return response()->json([
+            'message' => sprintf('Berhasil menghapus %d agenda jadwal invoice.', $deleted),
+            'data' => [
+                'deleted' => $deleted,
+            ],
+        ]);
+    }
+
     public function show(Request $request, OperationalEvent $event)
     {
         $user = $request->user();

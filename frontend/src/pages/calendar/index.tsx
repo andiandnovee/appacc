@@ -7,10 +7,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  FileText,
   Grid3X3,
   List,
   Pencil,
   Plus,
+  RotateCcw,
   Send,
   Trash2,
   User as UserIcon,
@@ -22,6 +24,15 @@ import Card from "../../components/ui/Card";
 import Modal from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
 import { disableWebPush, enableWebPush, isWebPushRegistered } from "../../lib/webPush";
+import {
+  INVOICE_EVENT_SOURCE,
+  INVOICE_WEEKDAY_OPTIONS,
+  generateInvoiceSchedule,
+  matchInvoiceEvent,
+  toRoman,
+  type InvoicePeriodDraft,
+  type InvoiceStageConfig,
+} from "./invoiceSchedule";
 import styles from "./Calendar.module.css";
 
 type EventCategory = "holiday" | "closing" | "operational" | "reminder";
@@ -306,6 +317,31 @@ export default function OperationalCalendarPage() {
   );
   const [bulkSaving, setBulkSaving] = useState<boolean>(false);
 
+  // Invoice Schedule Generator Modal state
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState<boolean>(false);
+  const [invoiceStages, setInvoiceStages] = useState<InvoiceStageConfig[]>([
+    { id: "stage-1", targetDay: 1 },
+    { id: "stage-2", targetDay: 15 },
+  ]);
+  const [invoiceDays, setInvoiceDays] = useState<number[]>([2, 4]); // Tue, Thu
+  const [invoicePerPeriod, setInvoicePerPeriod] = useState<number>(4);
+  const [invoiceStartDate, setInvoiceStartDate] = useState<string>(`${initialDate.getFullYear()}-01-01`);
+  const [invoiceStartMonth, setInvoiceStartMonth] = useState<number>((initialDate.getMonth() + 1) % 12);
+  const [invoiceStartYear, setInvoiceStartYear] = useState<number>(
+    initialDate.getMonth() === 11 ? initialDate.getFullYear() + 1 : initialDate.getFullYear(),
+  );
+  const [invoiceStartStage, setInvoiceStartStage] = useState<number>(1);
+  const [invoicePeriodCount, setInvoicePeriodCount] = useState<number>(24);
+  const [invoiceSkipHolidays, setInvoiceSkipHolidays] = useState<boolean>(true);
+  const [invoiceReplaceExisting, setInvoiceReplaceExisting] = useState<boolean>(true);
+  const [invoiceReminderEnabled, setInvoiceReminderEnabled] = useState<boolean>(false);
+  const [invoiceReminderDays, setInvoiceReminderDays] = useState<number>(1);
+  const [invoiceReminderTime, setInvoiceReminderTime] = useState<string>("08:00");
+  const [invoiceHolidaySet, setInvoiceHolidaySet] = useState<Set<string>>(() => new Set());
+  const [invoiceDrafts, setInvoiceDrafts] = useState<InvoicePeriodDraft[]>([]);
+  const [invoiceSaving, setInvoiceSaving] = useState<boolean>(false);
+  const [invoiceResetting, setInvoiceResetting] = useState<boolean>(false);
+
   const [pushPermission, setPushPermission] = useState(
     typeof Notification === "undefined"
       ? "unsupported"
@@ -404,6 +440,73 @@ export default function OperationalCalendarPage() {
     () => accountingPeriodRanges.find((p) => selectedDateStr >= p.start && selectedDateStr <= p.end) ?? null,
     [accountingPeriodRanges, selectedDateStr],
   );
+
+  // Grouping seluruh periode penerimaan invoice dari operational_events
+  const invoicePeriods = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; receiptDates: string[]; paymentDate: string | null; start: string; end: string }
+    >();
+    for (const ev of events) {
+      const matched = matchInvoiceEvent(ev.title);
+      if (!matched) continue;
+      const key = matched.periodName.toLowerCase();
+      const cur = map.get(key) ?? {
+        name: matched.periodName,
+        receiptDates: [],
+        paymentDate: null,
+        start: "",
+        end: "",
+      };
+      if (matched.kind === "receipt") {
+        if (!cur.receiptDates.includes(ev.event_date)) {
+          cur.receiptDates.push(ev.event_date);
+        }
+      } else {
+        cur.paymentDate = ev.event_date;
+      }
+      map.set(key, cur);
+    }
+    const list = Array.from(map.values())
+      .map((p) => {
+        const sorted = [...p.receiptDates].sort();
+        const start = sorted[0] ?? p.paymentDate ?? "";
+        const end = sorted[sorted.length - 1] ?? p.paymentDate ?? "";
+        return { ...p, receiptDates: sorted, start, end };
+      })
+      .filter((p) => p.start !== "")
+      .sort((a, b) => a.start.localeCompare(b.start));
+    return list;
+  }, [events]);
+
+  // Satu periode invoice aktif yang ditandai warna khusus di kalender
+  const activeInvoicePeriod = useMemo(() => {
+    if (invoicePeriods.length === 0) return null;
+    const bySelected = invoicePeriods.find(
+      (p) =>
+        (selectedDateStr >= p.start && selectedDateStr <= p.end)
+        || p.paymentDate === selectedDateStr,
+    );
+    if (bySelected) return bySelected;
+
+    const byToday = invoicePeriods.find(
+      (p) => (todayStr >= p.start && todayStr <= p.end) || p.paymentDate === todayStr,
+    );
+    if (byToday) return byToday;
+
+    const upcoming = invoicePeriods.find((p) => p.start >= todayStr);
+    return upcoming ?? invoicePeriods[0];
+  }, [invoicePeriods, selectedDateStr, todayStr]);
+
+  const activeInvoiceReceiptSet = useMemo(
+    () => new Set(activeInvoicePeriod?.receiptDates ?? []),
+    [activeInvoicePeriod],
+  );
+
+  const invoiceEventStats = useMemo(() => {
+    const count = events.filter((ev) => (ev.source ?? "").startsWith(INVOICE_EVENT_SOURCE)).length;
+    return { total: count, periods: invoicePeriods.length };
+  }, [events, invoicePeriods.length]);
 
   const bulkYearIsoWeeks = useMemo(() => getIsoWeeksInYear(bulkYear), [bulkYear]);
 
@@ -738,6 +841,320 @@ export default function OperationalCalendarPage() {
     }
   };
 
+  const fetchHolidaysForYears = useCallback(async (baseYear: number): Promise<Set<string>> => {
+    const set = new Set<string>();
+    const yearsToFetch = [baseYear, baseYear + 1];
+    await Promise.all(
+      yearsToFetch.map(async (y) => {
+        try {
+          const res = await api.get<{ data: OperationalEvent[] }>("/calendar/events", {
+            params: { year: y, category: "holiday" },
+          });
+          for (const ev of res.data.data ?? []) {
+            const s = parseDateStr(ev.event_date);
+            const e = ev.end_date ? parseDateStr(ev.end_date) : s;
+            const cur = new Date(s);
+            let guard = 0;
+            while (cur <= e && guard < 31) {
+              set.add(toDateStr(cur));
+              cur.setDate(cur.getDate() + 1);
+              guard++;
+            }
+          }
+        } catch {
+          // Ignore secondary year holiday fetch error
+        }
+      }),
+    );
+    return set;
+  }, []);
+
+  const recomputeInvoiceDrafts = useCallback(
+    (
+      overrideHolidays?: Set<string>,
+      overrides?: Partial<{
+        startDate: string;
+        startMonthIndex: number;
+        startYear: number;
+        startStageIndex: number;
+        periodCount: number;
+        receiptDaysOfWeek: number[];
+        receiptsPerPeriod: number;
+        skipHolidays: boolean;
+        stages: InvoiceStageConfig[];
+      }>,
+    ) => {
+      const drafts = generateInvoiceSchedule(
+        {
+          startDate: overrides?.startDate ?? invoiceStartDate,
+          startMonthIndex: overrides?.startMonthIndex ?? invoiceStartMonth,
+          startYear: overrides?.startYear ?? invoiceStartYear,
+          startStageIndex: overrides?.startStageIndex ?? invoiceStartStage,
+          periodCount: overrides?.periodCount ?? invoicePeriodCount,
+          receiptDaysOfWeek: overrides?.receiptDaysOfWeek ?? invoiceDays,
+          receiptsPerPeriod: overrides?.receiptsPerPeriod ?? invoicePerPeriod,
+          skipHolidays: overrides?.skipHolidays ?? invoiceSkipHolidays,
+          stages: overrides?.stages ?? invoiceStages,
+        },
+        overrideHolidays ?? invoiceHolidaySet,
+      );
+      setInvoiceDrafts(drafts);
+    },
+    [
+      invoiceStartDate,
+      invoiceStartMonth,
+      invoiceStartYear,
+      invoiceStartStage,
+      invoicePeriodCount,
+      invoiceDays,
+      invoicePerPeriod,
+      invoiceSkipHolidays,
+      invoiceStages,
+      invoiceHolidaySet,
+    ],
+  );
+
+  const openInvoiceModal = async () => {
+    const startStr = `${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+    const nextMonthIdx = (monthIndex + 1) % 12;
+    const nextMonthYear = monthIndex === 11 ? year + 1 : year;
+    const defaultStages: InvoiceStageConfig[] = [
+      { id: "stage-1", targetDay: 1 },
+      { id: "stage-2", targetDay: 15 },
+    ];
+    setInvoiceStartDate(startStr);
+    setInvoiceStartMonth(nextMonthIdx);
+    setInvoiceStartYear(nextMonthYear);
+    setInvoiceStartStage(1);
+    setInvoicePeriodCount(defaultStages.length * 12);
+    setInvoiceStages(defaultStages);
+    setInvoiceDays([2, 4]);
+    setInvoicePerPeriod(4);
+    setInvoiceSkipHolidays(true);
+    setInvoiceReplaceExisting(true);
+    setInvoiceModalOpen(true);
+
+    const holidays = await fetchHolidaysForYears(year);
+    setInvoiceHolidaySet(holidays);
+    setInvoiceDrafts(
+      generateInvoiceSchedule(
+        {
+          startDate: startStr,
+          startMonthIndex: nextMonthIdx,
+          startYear: nextMonthYear,
+          startStageIndex: 1,
+          periodCount: defaultStages.length * 12,
+          receiptDaysOfWeek: [2, 4],
+          receiptsPerPeriod: 4,
+          skipHolidays: true,
+          stages: defaultStages,
+        },
+        holidays,
+      ),
+    );
+  };
+
+  const toggleInvoiceDay = (day: number) => {
+    setInvoiceDays((prev) => {
+      if (prev.includes(day)) {
+        if (prev.length === 1) return prev; // Minimal 1 hari
+        return prev.filter((d) => d !== day);
+      }
+      return [...prev, day].sort((a, b) => a - b);
+    });
+  };
+
+  const addInvoiceStage = () => {
+    setInvoiceStages((prev) => {
+      const nextDay = Math.min(28, (prev[prev.length - 1]?.targetDay ?? 1) + 10);
+      return [...prev, { id: `stage-${Date.now()}`, targetDay: nextDay }];
+    });
+  };
+
+  const removeInvoiceStage = (id: string) => {
+    setInvoiceStages((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((s) => s.id !== id);
+      if (invoiceStartStage > next.length) {
+        setInvoiceStartStage(next.length);
+      }
+      return next;
+    });
+  };
+
+  const updateInvoiceStageDay = (id: string, day: number) => {
+    const safeDay = Math.min(31, Math.max(1, day || 1));
+    setInvoiceStages((prev) => prev.map((s) => (s.id === id ? { ...s, targetDay: safeDay } : s)));
+  };
+
+  const updateDraftField = (
+    draftId: string,
+    patch: Partial<Pick<InvoicePeriodDraft, "periodName" | "paymentDate">>,
+  ) => {
+    setInvoiceDrafts((prev) => prev.map((row) => (row.id === draftId ? { ...row, ...patch } : row)));
+  };
+
+  const updateDraftReceiptDate = (draftId: string, index: number, value: string) => {
+    setInvoiceDrafts((prev) =>
+      prev.map((row) => {
+        if (row.id !== draftId) return row;
+        const nextDates = [...row.receiptDates];
+        nextDates[index] = value;
+        return { ...row, receiptDates: nextDates };
+      }),
+    );
+  };
+
+  const removeDraftReceiptDate = (draftId: string, index: number) => {
+    setInvoiceDrafts((prev) =>
+      prev.map((row) => {
+        if (row.id !== draftId) return row;
+        if (row.receiptDates.length <= 1) return row;
+        return { ...row, receiptDates: row.receiptDates.filter((_, i) => i !== index) };
+      }),
+    );
+  };
+
+  const extendDraftReceiptDate = (draftId: string) => {
+    setInvoiceDrafts((prev) =>
+      prev.map((row) => {
+        if (row.id !== draftId) return row;
+        const last = row.receiptDates[row.receiptDates.length - 1] ?? invoiceStartDate;
+        const next = parseDateStr(last);
+        next.setDate(next.getDate() + 1);
+        return { ...row, receiptDates: [...row.receiptDates, toDateStr(next)] };
+      }),
+    );
+  };
+
+  const handleResetInvoiceSchedule = async (mode: "from_date" | "year") => {
+    const label = mode === "from_date"
+      ? `Hapus semua jadwal invoice yang tersimpan mulai tanggal ${invoiceStartDate} ke depan?`
+      : `Hapus SEMUA jadwal invoice tersimpan pada tahun ${year}?`;
+    if (!window.confirm(label)) return;
+
+    setInvoiceResetting(true);
+    try {
+      const payload = mode === "from_date"
+        ? { from_date: invoiceStartDate, target_role: "accounting" }
+        : { year, target_role: "accounting" };
+      const res = await api.post<{ message: string }>("/calendar/events/reset-invoice", payload);
+      addToast({ variant: "success", title: res.data?.message || "Jadwal invoice berhasil direset." });
+      await loadEvents(year);
+    } catch (error: any) {
+      addToast({
+        variant: "danger",
+        title: error?.response?.data?.message || "Gagal mereset jadwal invoice.",
+      });
+    } finally {
+      setInvoiceResetting(false);
+    }
+  };
+
+  const handleSaveInvoiceSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (invoiceDrafts.length === 0) {
+      addToast({ variant: "warning", title: "Preview jadwal invoice masih kosong. Klik Hitung Ulang." });
+      return;
+    }
+
+    const payloadEvents: {
+      event_date: string;
+      end_date: string | null;
+      title: string;
+      description: string;
+      category: EventCategory;
+      reminder_enabled: boolean;
+      reminder_days_before: number;
+      reminder_time: string;
+    }[] = [];
+
+    for (const row of invoiceDrafts) {
+      const cleanName = row.periodName.trim();
+      if (!cleanName) continue;
+      const validDates = row.receiptDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+      validDates.forEach((d, idx) => {
+        payloadEvents.push({
+          event_date: d,
+          end_date: null,
+          title: `Penerimaan Invoice ${cleanName}`,
+          description: `Periode: ${cleanName} | Ke-${idx + 1}/${validDates.length} | Pembayaran (tentatif): ${row.paymentDate || "-"}`,
+          category: "operational",
+          reminder_enabled: invoiceReminderEnabled,
+          reminder_days_before: invoiceReminderDays,
+          reminder_time: invoiceReminderTime || "08:00",
+        });
+      });
+      if (row.paymentDate && /^\d{4}-\d{2}-\d{2}$/.test(row.paymentDate)) {
+        payloadEvents.push({
+          event_date: row.paymentDate,
+          end_date: null,
+          title: `Pembayaran Invoice ${cleanName}`,
+          description: `Periode: ${cleanName} | Jadwal pembayaran tentatif (${validDates.length} hari penerimaan).`,
+          category: "operational",
+          reminder_enabled: invoiceReminderEnabled,
+          reminder_days_before: invoiceReminderDays,
+          reminder_time: invoiceReminderTime || "08:00",
+        });
+      }
+    }
+
+    if (payloadEvents.length === 0) {
+      addToast({ variant: "warning", title: "Tidak ada tanggal valid untuk disimpan." });
+      return;
+    }
+
+    setInvoiceSaving(true);
+    try {
+      if (invoiceReplaceExisting) {
+        await api.post("/calendar/events/reset-invoice", {
+          from_date: invoiceStartDate,
+          target_role: "accounting",
+        });
+      }
+
+      // Kirim per chunk 150 agar aman di bawah batas validasi bulk (max 200)
+      let totalCreated = 0;
+      let totalSkipped = 0;
+      const chunkSize = 150;
+      for (let i = 0; i < payloadEvents.length; i += chunkSize) {
+        const chunk = payloadEvents.slice(i, i + chunkSize);
+        const res = await api.post<{ data?: { created?: number; skipped?: number } }>(
+          "/calendar/events/bulk",
+          {
+            source: INVOICE_EVENT_SOURCE,
+            scope: "role",
+            target_role: "accounting",
+            events: chunk,
+          },
+        );
+        totalCreated += res.data?.data?.created ?? 0;
+        totalSkipped += res.data?.data?.skipped ?? 0;
+      }
+
+      addToast({
+        variant: "success",
+        title: `Jadwal invoice disimpan: ${totalCreated} agenda${totalSkipped > 0 ? ` (${totalSkipped} duplikat dilewati)` : ""}.`,
+      });
+      setInvoiceModalOpen(false);
+      const startParsed = parseDateStr(invoiceStartDate);
+      setSelectedDateStr(invoiceStartDate);
+      setMonthIndex(startParsed.getMonth());
+      if (startParsed.getFullYear() !== year) {
+        setYear(startParsed.getFullYear());
+      } else {
+        await loadEvents(year);
+      }
+    } catch (error: any) {
+      addToast({
+        variant: "danger",
+        title: error?.response?.data?.message || "Gagal menyimpan jadwal invoice.",
+      });
+    } finally {
+      setInvoiceSaving(false);
+    }
+  };
+
   const togglePush = async () => {
     setPushBusy(true);
     try {
@@ -837,21 +1254,26 @@ export default function OperationalCalendarPage() {
                 : "Aktifkan Push"}
           </button>
           {canManageAccounting && (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const nextY = Math.max(year + 1, 2028);
-                setBulkYear(nextY);
-                setBulkPeriods(buildDefaultWeekPeriods(nextY));
-                setBulkReminderDays(2);
-                setBulkReminderTime("08:00");
-                setBulkTab("weeks");
-                setBulkSource("");
-                setBulkModalOpen(true);
-              }}
-            >
-              <CalendarDays size={16} /> Tambah Kalender Tahun Baru
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => void openInvoiceModal()}>
+                <FileText size={16} /> Jadwal Invoice
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const nextY = Math.max(year + 1, 2028);
+                  setBulkYear(nextY);
+                  setBulkPeriods(buildDefaultWeekPeriods(nextY));
+                  setBulkReminderDays(2);
+                  setBulkReminderTime("08:00");
+                  setBulkTab("weeks");
+                  setBulkSource("");
+                  setBulkModalOpen(true);
+                }}
+              >
+                <CalendarDays size={16} /> Tambah Kalender Tahun Baru
+              </Button>
+            </>
           )}
           <Button onClick={() => openCreateModal()}>
             <Plus size={16} /> Tambah Agenda
@@ -988,15 +1410,38 @@ export default function OperationalCalendarPage() {
                     const hasHoliday = dayEvents.some((e) => e.category === "holiday");
                     const hasClosing = dayEvents.some((e) => e.category === "closing");
 
+                    // Pisahkan event invoice aktif vs non-aktif: non-aktif tidak diberi warna/chip, hanya tooltip hover
+                    const isActiveInvReceipt = activeInvoiceReceiptSet.has(day.dateStr);
+                    const isActiveInvPayment = activeInvoicePeriod?.paymentDate === day.dateStr;
+                    const visibleDayEvents = dayEvents.filter((ev) => {
+                      const inv = matchInvoiceEvent(ev.title);
+                      if (!inv) return true;
+                      return activeInvoicePeriod !== null
+                        && inv.periodName.toLowerCase() === activeInvoicePeriod.name.toLowerCase();
+                    });
+                    const hoverTitles = dayEvents
+                      .filter((ev) => {
+                        const inv = matchInvoiceEvent(ev.title);
+                        return inv !== null && (
+                          !activeInvoicePeriod
+                          || inv.periodName.toLowerCase() !== activeInvoicePeriod.name.toLowerCase()
+                        );
+                      })
+                      .map((ev) => ev.title);
+                    const cellTooltip = hoverTitles.length > 0 ? hoverTitles.join(" • ") : undefined;
+
                     return (
                       <button
                         type="button"
                         key={day.dateStr}
+                        title={cellTooltip}
                         onClick={() => handleSelectDate(day.dateStr)}
                         className={[
                           styles.dayCell,
                           !day.inMonth ? styles.dayCellOutside : "",
                           day.isSunday ? styles.dayCellSunday : "",
+                          isActiveInvReceipt ? styles.dayCellInvoiceActive : "",
+                          isActiveInvPayment ? styles.dayCellInvoicePayment : "",
                           isSelected ? styles.dayCellSelected : "",
                         ].filter(Boolean).join(" ")}
                       >
@@ -1017,17 +1462,25 @@ export default function OperationalCalendarPage() {
                           </span>
                         </div>
                         <div className={styles.eventListInCell}>
-                          {dayEvents.slice(0, 2).map((ev) => (
-                            <span
-                              key={ev.id}
-                              className={`${styles.eventChip} ${styles[`cat_${ev.category}`]}`}
-                              title={ev.title}
-                            >
-                              {ev.title}
-                            </span>
-                          ))}
-                          {dayEvents.length > 2 && (
-                            <span className={styles.moreChip}>+{dayEvents.length - 2} lagi</span>
+                          {visibleDayEvents.slice(0, 2).map((ev) => {
+                            const inv = matchInvoiceEvent(ev.title);
+                            const chipClass = inv
+                              ? inv.kind === "payment"
+                                ? styles.cat_invoice_payment
+                                : styles.cat_invoice_active
+                              : styles[`cat_${ev.category}`];
+                            return (
+                              <span
+                                key={ev.id}
+                                className={`${styles.eventChip} ${chipClass}`}
+                                title={ev.title}
+                              >
+                                {ev.title}
+                              </span>
+                            );
+                          })}
+                          {visibleDayEvents.length > 2 && (
+                            <span className={styles.moreChip}>+{visibleDayEvents.length - 2} lagi</span>
                           )}
                         </div>
                       </button>
@@ -1052,6 +1505,23 @@ export default function OperationalCalendarPage() {
                   {" – "}
                   {parseDateStr(activePeriodForSelectedDate.end).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}
                 </span>
+              </div>
+            )}
+
+            {activeInvoicePeriod && (
+              <div className={styles.invoicePeriodBanner}>
+                <strong>Periode Invoice Aktif: {activeInvoicePeriod.name}</strong>
+                <span>
+                  {parseDateStr(activeInvoicePeriod.start).toLocaleDateString("id-ID", { day: "2-digit", month: "short" })}
+                  {" – "}
+                  {parseDateStr(activeInvoicePeriod.end).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}
+                </span>
+                <small>
+                  {activeInvoicePeriod.receiptDates.length}× penerimaan
+                  {activeInvoicePeriod.paymentDate
+                    ? ` · Est. Bayar: ${parseDateStr(activeInvoicePeriod.paymentDate).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}`
+                    : ""}
+                </small>
               </div>
             )}
 
@@ -1127,10 +1597,13 @@ export default function OperationalCalendarPage() {
                     <div key={week.days[0].dateStr} className={styles.miniWeekRow}>
                       {week.days.map((day) => {
                         const dayEvents = eventsByDate.get(day.dateStr) ?? [];
-                        const primaryCat = dayEvents.find((e) => e.category === "closing")?.category
-                          ?? dayEvents.find((e) => e.category === "holiday")?.category
-                          ?? dayEvents.find((e) => e.category === "operational")?.category
-                          ?? dayEvents[0]?.category;
+                        const isActiveInvReceipt = activeInvoiceReceiptSet.has(day.dateStr);
+                        const isActiveInvPayment = activeInvoicePeriod?.paymentDate === day.dateStr;
+                        const nonInvoiceEvents = dayEvents.filter((e) => matchInvoiceEvent(e.title) === null);
+                        const primaryCat = nonInvoiceEvents.find((e) => e.category === "closing")?.category
+                          ?? nonInvoiceEvents.find((e) => e.category === "holiday")?.category
+                          ?? nonInvoiceEvents.find((e) => e.category === "operational")?.category
+                          ?? nonInvoiceEvents[0]?.category;
                         const tooltip = dayEvents.map((e) => e.title).join(" • ");
 
                         return (
@@ -1146,7 +1619,13 @@ export default function OperationalCalendarPage() {
                               styles.miniDay,
                               !day.inMonth ? styles.miniDayOutside : "",
                               day.isSunday && day.inMonth ? styles.miniDaySunday : "",
-                              day.inMonth && primaryCat ? styles[`miniDay_${primaryCat}`] : "",
+                              day.inMonth && primaryCat
+                                ? styles[`miniDay_${primaryCat}`]
+                                : day.inMonth && isActiveInvReceipt
+                                  ? styles.miniDay_invoice_active
+                                  : day.inMonth && isActiveInvPayment
+                                    ? styles.miniDay_invoice_payment
+                                    : "",
                               day.dateStr === todayStr ? styles.miniDayToday : "",
                             ].filter(Boolean).join(" ")}
                           >
@@ -1597,6 +2076,354 @@ export default function OperationalCalendarPage() {
             </Button>
             <Button type="submit" loading={bulkSaving}>
               {bulkTab === "weeks" ? `Simpan 12 Periode ${bulkYear}` : `Simpan Kalender ${bulkYear}`}
+            </Button>
+          </Modal.Footer>
+        </form>
+      </Modal>
+
+      {/* Modal Generate Jadwal Penerimaan Invoice */}
+      <Modal
+        isOpen={invoiceModalOpen}
+        onClose={() => setInvoiceModalOpen(false)}
+        size="xl"
+        closeOnBackdrop
+      >
+        <form onSubmit={handleSaveInvoiceSchedule}>
+          <Modal.Header
+            title="Generate Jadwal Penerimaan Invoice"
+            subtitle="Atur tahap pembayaran per bulan, hari penerimaan mingguan, dan titik awal. Bisa digenerate ulang mulai tengah tahun dengan pola berbeda."
+            onClose={() => setInvoiceModalOpen(false)}
+          />
+          <Modal.Body>
+            <div className={styles.formGrid}>
+              <div className={styles.invoiceConfigGrid}>
+                {/* Konfigurasi Tahap Pembayaran per Bulan */}
+                <div className={styles.invoiceConfigCard}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className={styles.formLabel}>Tahap Pembayaran / Bulan</span>
+                    <Button type="button" size="sm" variant="secondary" onClick={addInvoiceStage}>
+                      <Plus size={13} /> Tambah Tahap
+                    </Button>
+                  </div>
+                  <div className={styles.stageList}>
+                    {invoiceStages.map((stage, idx) => (
+                      <div key={stage.id} className={styles.stageRow}>
+                        <span className={styles.stageBadge}>Tahap {toRoman(idx + 1)}</span>
+                        <span style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>Patokan tgl:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          className={styles.weekMiniDate}
+                          style={{ width: 68 }}
+                          value={stage.targetDay}
+                          onChange={(e) => updateInvoiceStageDay(stage.id, Number(e.target.value))}
+                        />
+                        {invoiceStages.length > 1 && (
+                          <button
+                            type="button"
+                            className={styles.receiptPillRemove}
+                            onClick={() => removeInvoiceStage(stage.id)}
+                            title="Hapus tahap"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <p className={styles.sourceNote}>
+                    Jumlah periode per bulan otomatis mengikuti jumlah tahap ({invoiceStages.length} tahap).
+                  </p>
+                </div>
+
+                {/* Konfigurasi Hari Penerimaan */}
+                <div className={styles.invoiceConfigCard}>
+                  <span className={styles.formLabel}>Hari Penerimaan per Minggu</span>
+                  <div className={styles.dayToggleRow}>
+                    {INVOICE_WEEKDAY_OPTIONS.map((opt) => {
+                      const active = invoiceDays.includes(opt.day);
+                      return (
+                        <button
+                          key={opt.day}
+                          type="button"
+                          className={`${styles.dayToggleChip} ${active ? styles.dayToggleChipActive : ""}`}
+                          onClick={() => toggleInvoiceDay(opt.day)}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className={styles.formRow2}>
+                    <div className={styles.formField}>
+                      <label className={styles.formLabel} htmlFor="inv-per-period">
+                        Penerimaan / Periode
+                      </label>
+                      <input
+                        id="inv-per-period"
+                        type="number"
+                        min={1}
+                        max={20}
+                        className={styles.inputControl}
+                        value={invoicePerPeriod}
+                        onChange={(e) => setInvoicePerPeriod(Number(e.target.value))}
+                      />
+                    </div>
+                    <div className={styles.formField}>
+                      <label className={styles.formLabel} htmlFor="inv-period-count">
+                        Jumlah Periode
+                      </label>
+                      <input
+                        id="inv-period-count"
+                        type="number"
+                        min={1}
+                        max={60}
+                        className={styles.inputControl}
+                        value={invoicePeriodCount}
+                        onChange={(e) => setInvoicePeriodCount(Number(e.target.value))}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Titik Awal Generate */}
+              <div className={styles.invoiceConfigCard}>
+                <span className={styles.formLabel}>Titik Awal Generate (Bisa Mulai dari Tengah Tahun)</span>
+                <div className={styles.formRow4}>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel} htmlFor="inv-start-date">Tanggal Mulai Generate</label>
+                    <input
+                      id="inv-start-date"
+                      type="date"
+                      className={styles.inputControl}
+                      value={invoiceStartDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setInvoiceStartDate(val);
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                          const y = Number(val.slice(0, 4));
+                          void fetchHolidaysForYears(y).then(setInvoiceHolidaySet);
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel} htmlFor="inv-start-month">Untuk Pembayaran Bulan</label>
+                    <select
+                      id="inv-start-month"
+                      className={styles.selectControl}
+                      value={invoiceStartMonth}
+                      onChange={(e) => setInvoiceStartMonth(Number(e.target.value))}
+                    >
+                      {MONTH_NAMES.map((m, idx) => (
+                        <option key={m} value={idx}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel} htmlFor="inv-start-year">Tahun</label>
+                    <input
+                      id="inv-start-year"
+                      type="number"
+                      min={2024}
+                      max={2100}
+                      className={styles.inputControl}
+                      value={invoiceStartYear}
+                      onChange={(e) => setInvoiceStartYear(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel} htmlFor="inv-start-stage">Mulai Tahap</label>
+                    <select
+                      id="inv-start-stage"
+                      className={styles.selectControl}
+                      value={invoiceStartStage}
+                      onChange={(e) => setInvoiceStartStage(Number(e.target.value))}
+                    >
+                      {invoiceStages.map((s, idx) => (
+                        <option key={s.id} value={idx + 1}>
+                          {toRoman(idx + 1)} (tgl {s.targetDay})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+                  <label className={styles.checkboxLabel}>
+                    <input
+                      type="checkbox"
+                      checked={invoiceSkipHolidays}
+                      onChange={(e) => setInvoiceSkipHolidays(e.target.checked)}
+                    />
+                    Lewati hari Libur Nasional (otomatis geser)
+                  </label>
+                  <label className={styles.checkboxLabel}>
+                    <input
+                      type="checkbox"
+                      checked={invoiceReplaceExisting}
+                      onChange={(e) => setInvoiceReplaceExisting(e.target.checked)}
+                    />
+                    Ganti jadwal invoice lama mulai {invoiceStartDate}
+                  </label>
+                  <label className={styles.checkboxLabel}>
+                    <input
+                      type="checkbox"
+                      checked={invoiceReminderEnabled}
+                      onChange={(e) => setInvoiceReminderEnabled(e.target.checked)}
+                    />
+                    Aktifkan push reminder
+                  </label>
+                </div>
+                {invoiceReminderEnabled && (
+                  <div className={styles.formRow2}>
+                    <div className={styles.formField}>
+                      <label className={styles.formLabel} htmlFor="inv-hday">Kapan Diingatkan</label>
+                      <select
+                        id="inv-hday"
+                        className={styles.selectControl}
+                        value={invoiceReminderDays}
+                        onChange={(e) => setInvoiceReminderDays(Number(e.target.value))}
+                      >
+                        {H_DAY_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className={styles.formField}>
+                      <label className={styles.formLabel} htmlFor="inv-time">Jam Pengingat</label>
+                      <input
+                        id="inv-time"
+                        type="time"
+                        className={styles.inputControl}
+                        value={invoiceReminderTime}
+                        onChange={(e) => setInvoiceReminderTime(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Toolbar Preview & Reset */}
+              <div className={styles.invoicePreviewToolbar}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => recomputeInvoiceDrafts()}
+                  >
+                    <RotateCcw size={14} /> Hitung Ulang Preview
+                  </Button>
+                  <span className={styles.sourceNote}>
+                    Preview: <strong>{invoiceDrafts.length} periode</strong> ·{" "}
+                    {invoiceDrafts.reduce((sum, r) => sum + r.receiptDates.length, 0)} hari penerimaan
+                  </span>
+                </div>
+                <div className={styles.invoiceResetBar}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    loading={invoiceResetting}
+                    onClick={() => void handleResetInvoiceSchedule("from_date")}
+                  >
+                    <Trash2 size={13} /> Reset Mulai {invoiceStartDate}
+                  </Button>
+                  {invoiceEventStats.total > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={invoiceResetting}
+                      onClick={() => void handleResetInvoiceSchedule("year")}
+                    >
+                      Reset Tahun {year} ({invoiceEventStats.periods} periode)
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Tabel Preview Editable */}
+              <div className={styles.weekTableWrap} style={{ maxHeight: 320 }}>
+                <table className={styles.weekTable}>
+                  <thead>
+                    <tr>
+                      <th>Periode</th>
+                      <th>Hari Penerimaan (bisa edit / extend)</th>
+                      <th>Pembayaran (Tentatif)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceDrafts.map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <input
+                            type="text"
+                            className={styles.invoiceNameInput}
+                            value={row.periodName}
+                            onChange={(e) => updateDraftField(row.id, { periodName: e.target.value })}
+                          />
+                        </td>
+                        <td>
+                          <div className={styles.receiptPillList}>
+                            {row.receiptDates.map((d, dIdx) => (
+                              <span key={`${row.id}-${dIdx}`} className={styles.receiptPill}>
+                                <input
+                                  type="date"
+                                  className={styles.receiptPillInput}
+                                  value={d}
+                                  onChange={(e) => updateDraftReceiptDate(row.id, dIdx, e.target.value)}
+                                />
+                                {row.receiptDates.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className={styles.receiptPillRemove}
+                                    onClick={() => removeDraftReceiptDate(row.id, dIdx)}
+                                    title="Hapus tanggal ini"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                            <button
+                              type="button"
+                              className={styles.addReceiptBtn}
+                              onClick={() => extendDraftReceiptDate(row.id)}
+                              title="Tambah (extend) 1 hari penerimaan"
+                            >
+                              + Hari
+                            </button>
+                          </div>
+                        </td>
+                        <td>
+                          <input
+                            type="date"
+                            className={styles.weekMiniDate}
+                            value={row.paymentDate}
+                            onChange={(e) => updateDraftField(row.id, { paymentDate: e.target.value })}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className={styles.sourceNote}>
+                Di kalender, hanya <strong>1 periode aktif</strong> yang diberi warna highlight hijau;
+                periode non-aktif tetap bersih dan infonya tampil saat <strong>hover</strong>.
+                Setiap tanggal tetap bisa diedit atau digeser manual langsung dari kalender kapan saja.
+              </p>
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" type="button" onClick={() => setInvoiceModalOpen(false)}>
+              Batal
+            </Button>
+            <Button type="submit" loading={invoiceSaving}>
+              Simpan {invoiceDrafts.length} Periode Invoice
             </Button>
           </Modal.Footer>
         </form>

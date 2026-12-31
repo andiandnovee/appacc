@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Generator & reset jadwal penerimaan invoice pada Kalender Operasional
+
+- **Ringkasan:** menambahkan modal **Generate Jadwal Invoice** di `/calendar` dengan konfigurasi tahap pembayaran per bulan (array dinamis, default 2 tahap: tgl `1` & `15`), hari penerimaan mingguan (default Selasa & Kamis), jumlah penerimaan per periode (default `4`), titik awal generate (bisa mulai dari tengah tahun dengan pola berbeda), skip otomatis hari Libur Nasional (`holiday`), preview editable per periode (edit nama, geser/hapus/extend `+ Hari`, edit tanggal bayar tentatif), serta tombol reset mulai tanggal awal / per tahun. Di tampilan kalender, hanya **1 periode invoice aktif** yang diberi warna highlight khusus; periode non-aktif tampil polos dan infonya muncul saat hover.
+- **Modul/file:** `backend/app/Http/Controllers/Api/OperationalEventController.php`, `backend/routes/api.php`, `frontend/src/pages/calendar/invoiceSchedule.ts`, `frontend/src/pages/calendar/index.tsx`, `frontend/src/pages/calendar/Calendar.module.css`, dan artefak `frontend/dist`.
+- **Dampak API/database/dependency:** menambah endpoint `POST /api/calendar/events/reset-invoice` di bawah `auth:api` (dibatasi role `super-admin`, `admin`, `accounting`, hanya menghapus `source` berawalan `Jadwal Penerimaan Invoice`). Tidak ada perubahan schema database atau dependency baru.
+- **Status/verifikasi:** `php -l`, Pint (2 file), `route:list --path=calendar`, ESLint (`index.tsx` & `invoiceSchedule.ts`), dan production build frontend (`vite build`) lulus.
+
 ## 2026-12-31 — Perbaikan registrasi ulang token web push FCM setelah login ulang
 
 - **Ringkasan:** memperbaiki status tombol **Push Aktif** pada `/notifications` dan `/calendar` agar mengecek ketersediaan token lokal (`isWebPushRegistered()`) selain izin browser, serta membuat `initializeForegroundPush()` otomatis mendaftarkan ulang device token FCM saat izin browser sudah `granted` namun token terhapus setelah logout. Sebelumnya `active_devices` tetap `0` setelah logout/login ulang meskipun UI menampilkan push aktif.
