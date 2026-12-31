@@ -237,6 +237,7 @@ class OperationalEventController extends Controller
 
         $validated = $request->validate([
             'from_date' => ['nullable', 'date'],
+            'to_date' => ['nullable', 'date', 'after_or_equal:from_date'],
             'year' => ['nullable', 'integer', 'min:2020', 'max:2100'],
             'target_role' => ['nullable', 'string', 'max:50'],
         ]);
@@ -250,6 +251,10 @@ class OperationalEventController extends Controller
 
         if (! empty($validated['from_date'])) {
             $query->whereDate('event_date', '>=', $validated['from_date']);
+        }
+
+        if (! empty($validated['to_date'])) {
+            $query->whereDate('event_date', '<=', $validated['to_date']);
         }
 
         if (! empty($validated['year'])) {

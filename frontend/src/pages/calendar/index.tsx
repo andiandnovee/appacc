@@ -323,9 +323,11 @@ export default function OperationalCalendarPage() {
     { id: "stage-1", targetDay: 1 },
     { id: "stage-2", targetDay: 15 },
   ]);
+  const [invoiceWorkingDays, setInvoiceWorkingDays] = useState<number[]>([1, 2, 3, 4, 5]); // Mon..Fri
   const [invoiceDays, setInvoiceDays] = useState<number[]>([2, 4]); // Tue, Thu
   const [invoicePerPeriod, setInvoicePerPeriod] = useState<number>(4);
   const [invoiceStartDate, setInvoiceStartDate] = useState<string>(`${initialDate.getFullYear()}-01-01`);
+  const [invoiceEndDate, setInvoiceEndDate] = useState<string>(`${initialDate.getFullYear()}-12-31`);
   const [invoiceStartMonth, setInvoiceStartMonth] = useState<number>((initialDate.getMonth() + 1) % 12);
   const [invoiceStartYear, setInvoiceStartYear] = useState<number>(
     initialDate.getMonth() === 11 ? initialDate.getFullYear() + 1 : initialDate.getFullYear(),
@@ -874,10 +876,12 @@ export default function OperationalCalendarPage() {
       overrideHolidays?: Set<string>,
       overrides?: Partial<{
         startDate: string;
+        endDate: string;
         startMonthIndex: number;
         startYear: number;
         startStageIndex: number;
         periodCount: number;
+        workingDaysOfWeek: number[];
         receiptDaysOfWeek: number[];
         receiptsPerPeriod: number;
         skipHolidays: boolean;
@@ -887,10 +891,12 @@ export default function OperationalCalendarPage() {
       const drafts = generateInvoiceSchedule(
         {
           startDate: overrides?.startDate ?? invoiceStartDate,
+          endDate: overrides?.endDate ?? (invoiceEndDate || undefined),
           startMonthIndex: overrides?.startMonthIndex ?? invoiceStartMonth,
           startYear: overrides?.startYear ?? invoiceStartYear,
           startStageIndex: overrides?.startStageIndex ?? invoiceStartStage,
           periodCount: overrides?.periodCount ?? invoicePeriodCount,
+          workingDaysOfWeek: overrides?.workingDaysOfWeek ?? invoiceWorkingDays,
           receiptDaysOfWeek: overrides?.receiptDaysOfWeek ?? invoiceDays,
           receiptsPerPeriod: overrides?.receiptsPerPeriod ?? invoicePerPeriod,
           skipHolidays: overrides?.skipHolidays ?? invoiceSkipHolidays,
@@ -902,10 +908,12 @@ export default function OperationalCalendarPage() {
     },
     [
       invoiceStartDate,
+      invoiceEndDate,
       invoiceStartMonth,
       invoiceStartYear,
       invoiceStartStage,
       invoicePeriodCount,
+      invoiceWorkingDays,
       invoiceDays,
       invoicePerPeriod,
       invoiceSkipHolidays,
@@ -916,6 +924,7 @@ export default function OperationalCalendarPage() {
 
   const openInvoiceModal = async () => {
     const startStr = `${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+    const endStr = `${year}-12-31`;
     const nextMonthIdx = (monthIndex + 1) % 12;
     const nextMonthYear = monthIndex === 11 ? year + 1 : year;
     const defaultStages: InvoiceStageConfig[] = [
@@ -923,11 +932,13 @@ export default function OperationalCalendarPage() {
       { id: "stage-2", targetDay: 15 },
     ];
     setInvoiceStartDate(startStr);
+    setInvoiceEndDate(endStr);
     setInvoiceStartMonth(nextMonthIdx);
     setInvoiceStartYear(nextMonthYear);
     setInvoiceStartStage(1);
     setInvoicePeriodCount(defaultStages.length * 12);
     setInvoiceStages(defaultStages);
+    setInvoiceWorkingDays([1, 2, 3, 4, 5]);
     setInvoiceDays([2, 4]);
     setInvoicePerPeriod(4);
     setInvoiceSkipHolidays(true);
@@ -940,10 +951,12 @@ export default function OperationalCalendarPage() {
       generateInvoiceSchedule(
         {
           startDate: startStr,
+          endDate: endStr,
           startMonthIndex: nextMonthIdx,
           startYear: nextMonthYear,
           startStageIndex: 1,
           periodCount: defaultStages.length * 12,
+          workingDaysOfWeek: [1, 2, 3, 4, 5],
           receiptDaysOfWeek: [2, 4],
           receiptsPerPeriod: 4,
           skipHolidays: true,
@@ -952,6 +965,16 @@ export default function OperationalCalendarPage() {
         holidays,
       ),
     );
+  };
+
+  const toggleInvoiceWorkingDay = (day: number) => {
+    setInvoiceWorkingDays((prev) => {
+      if (prev.includes(day)) {
+        if (prev.length === 1) return prev; // Minimal 1 hari kerja
+        return prev.filter((d) => d !== day);
+      }
+      return [...prev, day].sort((a, b) => a - b);
+    });
   };
 
   const toggleInvoiceDay = (day: number) => {
@@ -1028,15 +1051,22 @@ export default function OperationalCalendarPage() {
   };
 
   const handleResetInvoiceSchedule = async (mode: "from_date" | "year") => {
+    const rangeDesc = invoiceEndDate
+      ? `${invoiceStartDate} s/d ${invoiceEndDate}`
+      : `mulai ${invoiceStartDate} ke depan`;
     const label = mode === "from_date"
-      ? `Hapus semua jadwal invoice yang tersimpan mulai tanggal ${invoiceStartDate} ke depan?`
+      ? `Hapus semua jadwal invoice yang tersimpan pada rentang ${rangeDesc}?`
       : `Hapus SEMUA jadwal invoice tersimpan pada tahun ${year}?`;
     if (!window.confirm(label)) return;
 
     setInvoiceResetting(true);
     try {
       const payload = mode === "from_date"
-        ? { from_date: invoiceStartDate, target_role: "accounting" }
+        ? {
+          from_date: invoiceStartDate,
+          to_date: invoiceEndDate || null,
+          target_role: "accounting",
+        }
         : { year, target_role: "accounting" };
       const res = await api.post<{ message: string }>("/calendar/events/reset-invoice", payload);
       addToast({ variant: "success", title: res.data?.message || "Jadwal invoice berhasil direset." });
@@ -1109,6 +1139,7 @@ export default function OperationalCalendarPage() {
       if (invoiceReplaceExisting) {
         await api.post("/calendar/events/reset-invoice", {
           from_date: invoiceStartDate,
+          to_date: invoiceEndDate || null,
           target_role: "accounting",
         });
       }
@@ -2137,9 +2168,25 @@ export default function OperationalCalendarPage() {
                   </p>
                 </div>
 
-                {/* Konfigurasi Hari Penerimaan */}
+                {/* Konfigurasi Hari Kerja & Hari Penerimaan */}
                 <div className={styles.invoiceConfigCard}>
-                  <span className={styles.formLabel}>Hari Penerimaan per Minggu</span>
+                  <span className={styles.formLabel}>Hari Kerja (acuan tanggal bayar)</span>
+                  <div className={styles.dayToggleRow}>
+                    {INVOICE_WEEKDAY_OPTIONS.map((opt) => {
+                      const active = invoiceWorkingDays.includes(opt.day);
+                      return (
+                        <button
+                          key={`work-${opt.day}`}
+                          type="button"
+                          className={`${styles.dayToggleChip} ${active ? styles.dayToggleChipActive : ""}`}
+                          onClick={() => toggleInvoiceWorkingDay(opt.day)}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className={styles.formLabel} style={{ marginTop: 4 }}>Hari Penerimaan per Minggu</span>
                   <div className={styles.dayToggleRow}>
                     {INVOICE_WEEKDAY_OPTIONS.map((opt) => {
                       const active = invoiceDays.includes(opt.day);
@@ -2188,10 +2235,10 @@ export default function OperationalCalendarPage() {
                 </div>
               </div>
 
-              {/* Titik Awal Generate */}
+              {/* Titik Awal & Rentang Generate */}
               <div className={styles.invoiceConfigCard}>
-                <span className={styles.formLabel}>Titik Awal Generate (Bisa Mulai dari Tengah Tahun)</span>
-                <div className={styles.formRow4}>
+                <span className={styles.formLabel}>Rentang &amp; Titik Awal Generate (Bisa Beda Pola per Rentang)</span>
+                <div className={styles.formRow2}>
                   <div className={styles.formField}>
                     <label className={styles.formLabel} htmlFor="inv-start-date">Tanggal Mulai Generate</label>
                     <input
@@ -2209,6 +2256,19 @@ export default function OperationalCalendarPage() {
                       }}
                     />
                   </div>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel} htmlFor="inv-end-date">Tanggal Akhir Generate</label>
+                    <input
+                      id="inv-end-date"
+                      type="date"
+                      min={invoiceStartDate}
+                      className={styles.inputControl}
+                      value={invoiceEndDate}
+                      onChange={(e) => setInvoiceEndDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className={styles.formRow3}>
                   <div className={styles.formField}>
                     <label className={styles.formLabel} htmlFor="inv-start-month">Untuk Pembayaran Bulan</label>
                     <select
@@ -2265,7 +2325,7 @@ export default function OperationalCalendarPage() {
                       checked={invoiceReplaceExisting}
                       onChange={(e) => setInvoiceReplaceExisting(e.target.checked)}
                     />
-                    Ganti jadwal invoice lama mulai {invoiceStartDate}
+                    Ganti jadwal invoice lama ({invoiceStartDate}{invoiceEndDate ? ` s/d ${invoiceEndDate}` : " ke depan"})
                   </label>
                   <label className={styles.checkboxLabel}>
                     <input
@@ -2329,7 +2389,7 @@ export default function OperationalCalendarPage() {
                     loading={invoiceResetting}
                     onClick={() => void handleResetInvoiceSchedule("from_date")}
                   >
-                    <Trash2 size={13} /> Reset Mulai {invoiceStartDate}
+                    <Trash2 size={13} /> Reset {invoiceEndDate ? `${invoiceStartDate} s/d ${invoiceEndDate}` : `Mulai ${invoiceStartDate}`}
                   </Button>
                   {invoiceEventStats.total > 0 && (
                     <Button

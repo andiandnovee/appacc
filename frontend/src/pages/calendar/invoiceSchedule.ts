@@ -15,10 +15,12 @@ export interface InvoicePeriodDraft {
 
 export interface InvoiceScheduleConfig {
   startDate: string; // YYYY-MM-DD
+  endDate?: string; // optional YYYY-MM-DD upper bound for receipt generation
   startMonthIndex: number; // 0..11
   startYear: number;
   startStageIndex: number; // 1-based
   periodCount: number;
+  workingDaysOfWeek?: number[]; // JS getDay(): default [1, 2, 3, 4, 5] = Mon..Fri
   receiptDaysOfWeek: number[]; // JS getDay(): 0=Sun..6=Sat (default [2, 4] = Tue, Thu)
   receiptsPerPeriod: number;
   skipHolidays: boolean;
@@ -75,7 +77,7 @@ export function parseDateYmd(str: string): Date {
 
 /**
  * Find a tentative working-day payment date anchored on targetDay of (year, monthIndex).
- * If targetDay lands on weekend or holiday, shift forward to the next weekday non-holiday.
+ * If targetDay lands outside working days or on a holiday, shift forward to the next valid working day.
  */
 export function resolveTentativePaymentDate(
   year: number,
@@ -83,17 +85,18 @@ export function resolveTentativePaymentDate(
   targetDay: number,
   holidaySet: Set<string>,
   skipHolidays: boolean,
+  workingDays: Set<number> = new Set([1, 2, 3, 4, 5]),
 ): string {
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
   const clampedDay = Math.min(Math.max(1, Math.floor(targetDay || 1)), lastDay);
   const cursor = new Date(year, monthIndex, clampedDay);
 
-  for (let guard = 0; guard < 20; guard++) {
+  for (let guard = 0; guard < 30; guard++) {
     const dow = cursor.getDay();
     const ymd = formatDateYmd(cursor);
-    const isWeekend = dow === 0 || dow === 6;
+    const isWorkingDay = workingDays.has(dow);
     const isHoliday = skipHolidays && holidaySet.has(ymd);
-    if (!isWeekend && !isHoliday) {
+    if (isWorkingDay && !isHoliday) {
       return ymd;
     }
     cursor.setDate(cursor.getDate() + 1);
@@ -103,7 +106,8 @@ export function resolveTentativePaymentDate(
 }
 
 /**
- * Advance cursor date to collect `count` valid receipt dates.
+ * Advance cursor date to collect up to `count` valid receipt dates,
+ * optionally stopping at `endDateStr` (inclusive).
  */
 function takeNextReceiptDates(
   cursor: Date,
@@ -111,11 +115,15 @@ function takeNextReceiptDates(
   allowedDays: Set<number>,
   holidaySet: Set<string>,
   skipHolidays: boolean,
+  endDateStr?: string,
 ): string[] {
   const dates: string[] = [];
   let guard = 0;
   while (dates.length < count && guard < 400) {
     const ymd = formatDateYmd(cursor);
+    if (endDateStr && ymd > endDateStr) {
+      break;
+    }
     const isAllowed = allowedDays.has(cursor.getDay());
     const isHoliday = skipHolidays && holidaySet.has(ymd);
     if (isAllowed && !isHoliday) {
@@ -132,11 +140,19 @@ export function generateInvoiceSchedule(
   holidaySet: Set<string>,
 ): InvoicePeriodDraft[] {
   const stages = config.stages.length > 0 ? config.stages : [{ id: "stage-1", targetDay: 1 }];
+  const workingDays = new Set(
+    config.workingDaysOfWeek && config.workingDaysOfWeek.length > 0
+      ? config.workingDaysOfWeek
+      : [1, 2, 3, 4, 5],
+  );
   const allowedDays = new Set(
     config.receiptDaysOfWeek.length > 0 ? config.receiptDaysOfWeek : [2, 4],
   );
   const receiptsPerPeriod = Math.max(1, Math.min(20, Math.floor(config.receiptsPerPeriod || 4)));
   const periodCount = Math.max(1, Math.min(60, Math.floor(config.periodCount || stages.length * 12)));
+  const endDateStr = config.endDate && /^\d{4}-\d{2}-\d{2}$/.test(config.endDate)
+    ? config.endDate
+    : undefined;
 
   const cursor = parseDateYmd(config.startDate);
   let monthIdx = Math.min(11, Math.max(0, config.startMonthIndex));
@@ -146,6 +162,10 @@ export function generateInvoiceSchedule(
   const results: InvoicePeriodDraft[] = [];
 
   for (let i = 0; i < periodCount; i++) {
+    if (endDateStr && formatDateYmd(cursor) > endDateStr) {
+      break;
+    }
+
     const stage = stages[stageIdx - 1];
     const periodName = `${toRoman(stageIdx)} ${INVOICE_MONTH_NAMES[monthIdx]} ${curYear}`;
     const receiptDates = takeNextReceiptDates(
@@ -154,13 +174,20 @@ export function generateInvoiceSchedule(
       allowedDays,
       holidaySet,
       config.skipHolidays,
+      endDateStr,
     );
+
+    if (receiptDates.length === 0) {
+      break;
+    }
+
     const paymentDate = resolveTentativePaymentDate(
       curYear,
       monthIdx,
       stage.targetDay,
       holidaySet,
       config.skipHolidays,
+      workingDays,
     );
 
     results.push({
