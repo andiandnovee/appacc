@@ -58,11 +58,12 @@ export const Button = <T extends ElementType = "button">({
   const { children: _childrenFromRest, ...restProps } = rest;
 
   const elementProps = {
+    ...(Tag === "button" ? { type: "button" as const } : {}),
     className: btnClass,
     onClick,
     ...restProps,
     ...(Tag === "button"
-      ? { type: "button" as const, disabled: isDisabled }
+      ? { disabled: isDisabled }
       : { "aria-disabled": isDisabled }),
   };
 

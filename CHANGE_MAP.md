@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Perbaikan `Button type="submit"` dan layout footer `Modal` di dalam `<form>`
+
+- **Ringkasan:** memperbaiki komponen shared `Button` agar `type="submit"` tidak tertimpa menjadi `type="button"` (sebelumnya `type: "button"` dipasang setelah `...restProps`, sehingga seluruh tombol submit modal tidak memicu `onSubmit`), serta menambahkan aturan `.panel > form` (flex column + `min-height: 0`) pada `Modal.module.css` agar `Modal.Body` dapat scroll dan `Modal.Footer` selalu terlihat.
+- **Modul/file:** `frontend/src/components/ui/Button.tsx`, `frontend/src/components/ui/Modal.module.css`, dan artefak `frontend/dist`.
+- **Dampak API/database/dependency:** tidak ada perubahan API, database, atau dependency.
+- **Status/verifikasi:** ESLint `Button.tsx` (0 error; 2 warning lama unused import) dan production build frontend (`vite build`) berhasil.
+
 ## 2026-12-31 — Generator & reset jadwal penerimaan invoice pada Kalender Operasional
 
 - **Ringkasan:** menambahkan modal **Generate Jadwal Invoice** di `/calendar` dengan konfigurasi tahap pembayaran per bulan (array dinamis, default 2 tahap: tgl `1` & `15`), **hari kerja** (default Senin s/d Jumat, menjadi acuan tanggal pembayaran tentatif), hari penerimaan mingguan (default Selasa & Kamis), jumlah penerimaan per periode (default `4`), rentang **tanggal mulai s/d tanggal akhir** generate (bisa berbeda pola per rentang), skip otomatis hari Libur Nasional (`holiday`), preview editable per periode (edit nama, geser/hapus/extend `+ Hari`, edit tanggal bayar tentatif), serta tombol reset per rentang / per tahun. Di tampilan kalender, hanya **1 periode invoice aktif** yang diberi warna highlight khusus; periode non-aktif tampil polos dan infonya muncul saat hover.
