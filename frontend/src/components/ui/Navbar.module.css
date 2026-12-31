@@ -211,12 +211,12 @@
 .dropdownName {
   font-weight: 600;
   font-size: 14px;
-  color: var(--color-text);
+  color: var(--text-primary);
 }
 
 .dropdownEmail {
   font-size: 12px;
-  color: var(--color-text-muted);
+  color: var(--text-secondary);
 }
 
 .dropdownDivider {

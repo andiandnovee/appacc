@@ -15,6 +15,7 @@ export default function ThemeToggle() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode)
+    document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light')
     localStorage.setItem('theme', darkMode ? 'dark' : 'light')
   }, [darkMode])
 
@@ -22,7 +23,8 @@ export default function ThemeToggle() {
     <button
       className={styles.btn}
       onClick={() => setDarkMode(v => !v)}
-      aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+      aria-label={darkMode ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'}
+      title={darkMode ? 'Mode terang' : 'Mode gelap'}
     >
       {darkMode ? <Sun size={18} /> : <Moon size={18} />}
     </button>

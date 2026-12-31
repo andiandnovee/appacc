@@ -3,12 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Aplikasi Accounting RO Pekanbaru</title>
+    <script>
+      try {
+        var saved = localStorage.getItem('theme');
+        var isDark = saved === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+      } catch (e) {}
+    </script>
     <style>
-      #app-loading { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; overflow: hidden; padding: 24px; background: radial-gradient(ellipse at 50% 42%, #dbeafe 0, transparent 48%), linear-gradient(145deg, #f8fafc, #fff); color: #0f172a; font: 600 14px system-ui, sans-serif; transition: opacity .25s ease; }
+      #app-loading { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; overflow: hidden; padding: 24px; background: radial-gradient(ellipse at 50% 42%, #cbd7ea 0, transparent 52%), linear-gradient(145deg, #dde3ec, #e8edf4); color: #1e293b; font: 600 14px system-ui, sans-serif; transition: opacity .25s ease; }
       #app-loading.is-hidden { opacity: 0; pointer-events: none; }
-      #app-loading .ambient { position: absolute; width: min(72vw, 42rem); aspect-ratio: 1; border: 1px solid #dbeafe; border-radius: 50%; box-shadow: 0 0 0 3.5rem #eff6ff, 0 0 0 7rem #f0f9ff; opacity: .65; animation: app-breathe 4s ease-in-out infinite; }
-      #app-loading .panel { position: relative; display: flex; width: min(100%, 400px); flex-direction: column; align-items: center; padding: clamp(32px, 7vw, 56px) clamp(24px, 6vw, 48px); border: 1px solid #e2e8f0; border-radius: 28px; background: rgb(255 255 255 / 88%); box-shadow: 0 24px 60px rgb(15 23 42 / 12%); text-align: center; backdrop-filter: blur(14px); animation: app-enter 650ms cubic-bezier(.2, .75, .25, 1) both; }
+      #app-loading .ambient { position: absolute; width: min(72vw, 42rem); aspect-ratio: 1; border: 1px solid #c3d0e4; border-radius: 50%; box-shadow: 0 0 0 3.5rem #e2e8f2, 0 0 0 7rem #dce3ee; opacity: .6; animation: app-breathe 4s ease-in-out infinite; }
+      #app-loading .panel { position: relative; display: flex; width: min(100%, 400px); flex-direction: column; align-items: center; padding: clamp(32px, 7vw, 56px) clamp(24px, 6vw, 48px); border: 1px solid #ccd4e0; border-radius: 28px; background: rgb(239 242 246 / 90%); box-shadow: 0 24px 60px rgb(15 23 42 / 12%); text-align: center; backdrop-filter: blur(14px); animation: app-enter 650ms cubic-bezier(.2, .75, .25, 1) both; }
+      .dark #app-loading { background: radial-gradient(ellipse at 50% 42%, rgba(59, 130, 246, 0.16) 0, transparent 52%), linear-gradient(145deg, #0f141d, #171e29); color: #e2e8f0; }
+      .dark #app-loading .ambient { border-color: rgba(148, 163, 184, 0.14); box-shadow: 0 0 0 3.5rem rgba(30, 41, 59, 0.25), 0 0 0 7rem rgba(15, 23, 42, 0.2); }
+      .dark #app-loading .panel { border-color: rgba(226, 232, 240, 0.14); background: rgb(23 30 41 / 92%); box-shadow: 0 24px 60px rgb(0 0 0 / 45%); }
+      .dark #app-loading .caption, .dark #app-loading .wait { color: #9aa7b8; }
+      .dark #app-loading .track { background: #212a38; }
       #app-loading .mark { position: relative; display: grid; width: 104px; aspect-ratio: 1; place-items: center; margin-bottom: 24px; }
       #app-loading .orbit, #app-loading .orbit-inner { position: absolute; inset: 0; border: 1px solid #93c5fd; border-radius: 50%; animation: app-spin 5s linear infinite; }
       #app-loading .orbit::before, #app-loading .orbit-inner::before { position: absolute; top: 9px; left: 50%; width: 8px; height: 8px; border-radius: 50%; background: #0ea5e9; box-shadow: 0 0 16px #0ea5e9; content: ''; }

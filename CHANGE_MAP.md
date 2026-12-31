@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Koreksi palet mode terang/gelap dan persistensi state `Collapsible`
+
+- **Ringkasan:** melembutkan kontras mode terang (latar slate lembut `#dde3ec` dan permukaan `#eff2f6` agar tidak silau), merapikan kontras teks/border dan token semantik pada mode gelap, menambahkan `color-scheme` + skrip inisialisasi tema awal di `index.html` serta `@custom-variant dark` Tailwind v4 di `index.css`, dan memperbaiki alias CSS background/teks yang belum terdefinisi (`--bg-page`, `--bg-elevated`, `--bg-subtle`, `--bg-muted`, `--bg-input`, serta `Navbar.module.css`). Komponen shared `Collapsible` kini otomatis mengingat status terbuka/tertutup per user, halaman (`pathname`), dan judul/kunci (`storageKey`) di `localStorage` baik untuk mode uncontrolled maupun controlled.
+- **Modul/file:** `frontend/src/assets/css/tokens.css`, `frontend/src/index.css`, `frontend/index.html`, `frontend/src/components/ui/Themetoggle.tsx`, `frontend/src/components/ui/Navbar.module.css`, `frontend/src/pages/invoice/DebetNota/DebetNota.module.css`, `frontend/src/pages/invoice/StnkJournal/StnkJournal.module.css`, `frontend/src/components/ui/Collapsible.tsx`, dan artefak `frontend/dist`.
+- **Dampak API/database/dependency:** tidak ada perubahan API, database, atau dependency.
+- **Status/verifikasi:** menunggu ESLint dan production build frontend akhir.
+
 ## 2026-12-31 — Persistensi pengaturan jadwal invoice, default push Hari H, dan Geser dari Sini
 
 - **Ringkasan:** mengaktifkan push reminder default pada **Hari H (`H-0`, `08:00`)** untuk setiap tanggal penerimaan invoice, menyimpan pengaturan generator terakhir ke tabel `settings` (`calendar_invoice_config`), serta menambahkan tombol **Geser dari Sini** pada panel samping tanggal penerimaan invoice untuk memajukan/memundurkan jadwal mulai tanggal tertentu sehingga periode setelahnya otomatis bergeser mengikuti pengaturan tersimpan. Penggantian otomatis memakai tanggal paling awal antara tanggal asli dan tanggal baru agar tidak meninggalkan jadwal duplikat saat digeser mundur maupun maju.

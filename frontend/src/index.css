@@ -8,6 +8,9 @@
 /* 2. Import Tailwind v4 */
 @import "tailwindcss";
 
+/* Pastikan utility dark:* Tailwind v4 mengikuti toggle .dark / data-theme */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 /* 3. Daftarkan tema ke Tailwind v4 via @theme
       Ini menggantikan tailwind.config.js extend di v3.
       Tailwind akan generate class dari variabel ini.
