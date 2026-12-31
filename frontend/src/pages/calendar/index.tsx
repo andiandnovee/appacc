@@ -288,7 +288,7 @@ export default function OperationalCalendarPage() {
     ? parseDateStr(initialDateParam)
     : new Date();
 
-  const [viewMode, setViewMode] = useState<ViewMode>("month");
+  const [viewMode, setViewMode] = useState<ViewMode>("year");
   const [calendarStyle, setCalendarStyle] = useState<CalendarStyle>("operational");
   const [year, setYear] = useState<number>(initialDate.getFullYear());
   const [monthIndex, setMonthIndex] = useState<number>(initialDate.getMonth());
@@ -1676,7 +1676,7 @@ export default function OperationalCalendarPage() {
           {MONTH_NAMES.map((mName, mIdx) => {
             const period = calendarStyle === "operational" ? getPeriodForMonthIndex(mIdx) : null;
             const weeks = period ? buildRangeWeeks(period.start, period.end) : buildMonthWeeks(year, mIdx);
-            const monthEventCount = filteredEvents.filter((ev) => {
+            const monthEvents = filteredEvents.filter((ev) => {
               if (period) {
                 return ev.event_date >= period.start && ev.event_date <= period.end;
               }
@@ -1684,7 +1684,24 @@ export default function OperationalCalendarPage() {
               const e = ev.end_date ? parseDateStr(ev.end_date) : s;
               return (s.getFullYear() === year && s.getMonth() === mIdx)
                 || (e.getFullYear() === year && e.getMonth() === mIdx);
-            }).length;
+            });
+            const monthAgendaItems = monthEvents.filter((ev) => matchInvoiceEvent(ev.title) === null);
+            const monthHasActiveInvoice = activeInvoicePeriod !== null && (
+              period
+                ? activeInvoicePeriod.receiptDates.some((d) => d >= period.start && d <= period.end)
+                  || (activeInvoicePeriod.paymentDate !== null
+                    && activeInvoicePeriod.paymentDate >= period.start
+                    && activeInvoicePeriod.paymentDate <= period.end)
+                : activeInvoicePeriod.receiptDates.some((d) => {
+                    const dt = parseDateStr(d);
+                    return dt.getFullYear() === year && dt.getMonth() === mIdx;
+                  })
+                  || (activeInvoicePeriod.paymentDate !== null && (() => {
+                    const dt = parseDateStr(activeInvoicePeriod.paymentDate);
+                    return dt.getFullYear() === year && dt.getMonth() === mIdx;
+                  })())
+            );
+            const monthEventCount = monthAgendaItems.length + (monthHasActiveInvoice ? 1 : 0);
 
             return (
               <div key={mName} className={styles.miniMonth}>
@@ -1756,6 +1773,43 @@ export default function OperationalCalendarPage() {
                       })}
                     </div>
                   ))}
+                </div>
+                <div className={styles.miniAgendaList}>
+                  {monthHasActiveInvoice && activeInvoicePeriod && (
+                    <button
+                      type="button"
+                      className={styles.miniAgendaInvoice}
+                      style={{ border: "none", width: "100%", textAlign: "left", cursor: "pointer" }}
+                      onClick={() => {
+                        handleSelectDate(activeInvoicePeriod.start);
+                        setViewMode("month");
+                      }}
+                    >
+                      <span>
+                        Invoice Aktif: {activeInvoicePeriod.name} ({formatDayMonthShort(activeInvoicePeriod.start)} – {formatDayMonthShort(activeInvoicePeriod.end)})
+                      </span>
+                    </button>
+                  )}
+                  {monthAgendaItems.length === 0 && !monthHasActiveInvoice ? (
+                    <span className={styles.miniAgendaEmpty}>Tidak ada agenda</span>
+                  ) : (
+                    monthAgendaItems.map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        className={styles.miniAgendaItem}
+                        title={`${formatShortDate(ev)} — ${ev.title}`}
+                        onClick={() => {
+                          handleSelectDate(ev.event_date);
+                          setViewMode("month");
+                        }}
+                      >
+                        <span className={`${styles.miniAgendaDot} ${styles[`dot_${ev.category}`]}`} />
+                        <span className={styles.miniAgendaDate}>{formatDayMonthShort(ev.event_date)}</span>
+                        <span className={styles.miniAgendaTitle}>{ev.title}</span>
+                      </button>
+                    ))
+                  )}
                 </div>
               </div>
             );
