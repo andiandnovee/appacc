@@ -694,10 +694,38 @@
   gap: 6px;
   padding: 4px 6px;
   border-radius: 5px;
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
   color: #047857;
   font-size: 0.68rem;
+  font-weight: 700;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.miniAgendaInvoiceInactive {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgba(100, 116, 139, 0.1);
+  border: 1px solid rgba(100, 116, 139, 0.25);
+  color: #475569;
+  font-size: 0.68rem;
   font-weight: 600;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.miniAgendaInvoice:hover {
+  background: rgba(16, 185, 129, 0.22);
+}
+
+.miniAgendaInvoiceInactive:hover {
+  background: rgba(100, 116, 139, 0.18);
 }
 
 /* List View */
@@ -980,6 +1008,10 @@
   box-shadow: inset 0 2px 0 #0284c7;
 }
 
+.dayCellInvoiceInactive {
+  background: rgba(100, 116, 139, 0.06);
+}
+
 .cat_invoice_active {
   background: rgba(16, 185, 129, 0.2);
   color: #047857;
@@ -1000,6 +1032,12 @@
   background: #0284c7;
   color: #fff !important;
   font-weight: 700;
+}
+
+.miniDay_invoice_inactive {
+  background: rgba(100, 116, 139, 0.16);
+  color: #475569;
+  font-weight: 600;
 }
 
 .invoicePeriodBanner {

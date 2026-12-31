@@ -483,29 +483,27 @@ export default function OperationalCalendarPage() {
     return list;
   }, [events]);
 
-  // Satu periode invoice aktif yang ditandai warna khusus di kalender
+  // Satu periode invoice aktif HANYA berdasarkan tanggal hari ini (todayStr).
+  // Jika hari ini tidak berada dalam periode mana pun (mis. 31 Des 2026), tidak ada yang aktif.
   const activeInvoicePeriod = useMemo(() => {
     if (invoicePeriods.length === 0) return null;
-    const bySelected = invoicePeriods.find(
-      (p) =>
-        (selectedDateStr >= p.start && selectedDateStr <= p.end)
-        || p.paymentDate === selectedDateStr,
-    );
-    if (bySelected) return bySelected;
-
-    const byToday = invoicePeriods.find(
+    return invoicePeriods.find(
       (p) => (todayStr >= p.start && todayStr <= p.end) || p.paymentDate === todayStr,
-    );
-    if (byToday) return byToday;
-
-    const upcoming = invoicePeriods.find((p) => p.start >= todayStr);
-    return upcoming ?? invoicePeriods[0];
-  }, [invoicePeriods, selectedDateStr, todayStr]);
+    ) ?? null;
+  }, [invoicePeriods, todayStr]);
 
   const activeInvoiceReceiptSet = useMemo(
     () => new Set(activeInvoicePeriod?.receiptDates ?? []),
     [activeInvoicePeriod],
   );
+
+  const allInvoiceReceiptSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of invoicePeriods) {
+      for (const d of p.receiptDates) s.add(d);
+    }
+    return s;
+  }, [invoicePeriods]);
 
   const invoiceEventStats = useMemo(() => {
     const count = events.filter((ev) => (ev.source ?? "").startsWith(INVOICE_EVENT_SOURCE)).length;
@@ -1531,9 +1529,10 @@ export default function OperationalCalendarPage() {
                     const hasHoliday = dayEvents.some((e) => e.category === "holiday");
                     const hasClosing = dayEvents.some((e) => e.category === "closing");
 
-                    // Pisahkan event invoice aktif vs non-aktif: non-aktif tidak diberi warna/chip, hanya tooltip hover
+                    // Pisahkan event invoice aktif (hari ini) vs non-aktif
                     const isActiveInvReceipt = activeInvoiceReceiptSet.has(day.dateStr);
                     const isActiveInvPayment = activeInvoicePeriod?.paymentDate === day.dateStr;
+                    const isInactiveInvReceipt = !isActiveInvReceipt && allInvoiceReceiptSet.has(day.dateStr);
                     const visibleDayEvents = dayEvents.filter((ev) => {
                       const inv = matchInvoiceEvent(ev.title);
                       if (!inv) return true;
@@ -1563,6 +1562,7 @@ export default function OperationalCalendarPage() {
                           day.isSunday ? styles.dayCellSunday : "",
                           isActiveInvReceipt ? styles.dayCellInvoiceActive : "",
                           isActiveInvPayment ? styles.dayCellInvoicePayment : "",
+                          isInactiveInvReceipt ? styles.dayCellInvoiceInactive : "",
                           isSelected ? styles.dayCellSelected : "",
                         ].filter(Boolean).join(" ")}
                       >
@@ -1686,22 +1686,18 @@ export default function OperationalCalendarPage() {
                 || (e.getFullYear() === year && e.getMonth() === mIdx);
             });
             const monthAgendaItems = monthEvents.filter((ev) => matchInvoiceEvent(ev.title) === null);
-            const monthHasActiveInvoice = activeInvoicePeriod !== null && (
-              period
-                ? activeInvoicePeriod.receiptDates.some((d) => d >= period.start && d <= period.end)
-                  || (activeInvoicePeriod.paymentDate !== null
-                    && activeInvoicePeriod.paymentDate >= period.start
-                    && activeInvoicePeriod.paymentDate <= period.end)
-                : activeInvoicePeriod.receiptDates.some((d) => {
-                    const dt = parseDateStr(d);
-                    return dt.getFullYear() === year && dt.getMonth() === mIdx;
-                  })
-                  || (activeInvoicePeriod.paymentDate !== null && (() => {
-                    const dt = parseDateStr(activeInvoicePeriod.paymentDate);
-                    return dt.getFullYear() === year && dt.getMonth() === mIdx;
-                  })())
-            );
-            const monthEventCount = monthAgendaItems.length + (monthHasActiveInvoice ? 1 : 0);
+            // Tampilkan SELURUH periode invoice yang beririsan dengan bulan/periode ini (walau hanya separuh)
+            const monthInvoicePeriods = invoicePeriods.filter((p) => {
+              const allDates = p.paymentDate ? [...p.receiptDates, p.paymentDate] : p.receiptDates;
+              if (period) {
+                return allDates.some((d) => d >= period.start && d <= period.end);
+              }
+              return allDates.some((d) => {
+                const dt = parseDateStr(d);
+                return dt.getFullYear() === year && dt.getMonth() === mIdx;
+              });
+            });
+            const monthEventCount = monthAgendaItems.length + monthInvoicePeriods.length;
 
             return (
               <div key={mName} className={styles.miniMonth}>
@@ -1737,6 +1733,7 @@ export default function OperationalCalendarPage() {
                         const dayEvents = eventsByDate.get(day.dateStr) ?? [];
                         const isActiveInvReceipt = activeInvoiceReceiptSet.has(day.dateStr);
                         const isActiveInvPayment = activeInvoicePeriod?.paymentDate === day.dateStr;
+                        const isInactiveInvReceipt = !isActiveInvReceipt && allInvoiceReceiptSet.has(day.dateStr);
                         const nonInvoiceEvents = dayEvents.filter((e) => matchInvoiceEvent(e.title) === null);
                         const primaryCat = nonInvoiceEvents.find((e) => e.category === "closing")?.category
                           ?? nonInvoiceEvents.find((e) => e.category === "holiday")?.category
@@ -1763,7 +1760,9 @@ export default function OperationalCalendarPage() {
                                   ? styles.miniDay_invoice_active
                                   : day.inMonth && isActiveInvPayment
                                     ? styles.miniDay_invoice_payment
-                                    : "",
+                                    : day.inMonth && isInactiveInvReceipt
+                                      ? styles.miniDay_invoice_inactive
+                                      : "",
                               day.dateStr === todayStr ? styles.miniDayToday : "",
                             ].filter(Boolean).join(" ")}
                           >
@@ -1775,22 +1774,27 @@ export default function OperationalCalendarPage() {
                   ))}
                 </div>
                 <div className={styles.miniAgendaList}>
-                  {monthHasActiveInvoice && activeInvoicePeriod && (
-                    <button
-                      type="button"
-                      className={styles.miniAgendaInvoice}
-                      style={{ border: "none", width: "100%", textAlign: "left", cursor: "pointer" }}
-                      onClick={() => {
-                        handleSelectDate(activeInvoicePeriod.start);
-                        setViewMode("month");
-                      }}
-                    >
-                      <span>
-                        Invoice Aktif: {activeInvoicePeriod.name} ({formatDayMonthShort(activeInvoicePeriod.start)} – {formatDayMonthShort(activeInvoicePeriod.end)})
-                      </span>
-                    </button>
-                  )}
-                  {monthAgendaItems.length === 0 && !monthHasActiveInvoice ? (
+                  {monthInvoicePeriods.map((invPeriod) => {
+                    const isActive = activeInvoicePeriod?.name === invPeriod.name;
+                    return (
+                      <button
+                        key={`inv-${invPeriod.name}`}
+                        type="button"
+                        className={isActive ? styles.miniAgendaInvoice : styles.miniAgendaInvoiceInactive}
+                        title={`${isActive ? "Aktif hari ini" : "Tidak aktif"}: ${invPeriod.name} (${formatDayMonthShort(invPeriod.start)} – ${formatDayMonthShort(invPeriod.end)})`}
+                        onClick={() => {
+                          handleSelectDate(invPeriod.start);
+                          setViewMode("month");
+                        }}
+                      >
+                        <span className={styles.miniAgendaTitle}>
+                          {isActive ? "● Invoice Aktif: " : "Invoice: "}
+                          {invPeriod.name} ({formatDayMonthShort(invPeriod.start)}–{formatDayMonthShort(invPeriod.end)})
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {monthAgendaItems.length === 0 && monthInvoicePeriods.length === 0 ? (
                     <span className={styles.miniAgendaEmpty}>Tidak ada agenda</span>
                   ) : (
                     monthAgendaItems.map((ev) => (
