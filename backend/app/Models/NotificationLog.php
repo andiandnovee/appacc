@@ -23,6 +23,11 @@ class NotificationLog extends Model
         'sent_at' => 'datetime',
     ];
 
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
     public function auditEvent()
     {
         return $this->belongsTo(AuditEvent::class, 'audit_event_id');
