@@ -1774,45 +1774,47 @@ export default function OperationalCalendarPage() {
                   ))}
                 </div>
                 <div className={styles.miniAgendaList}>
-                  {monthInvoicePeriods.map((invPeriod) => {
-                    const isActive = activeInvoicePeriod?.name === invPeriod.name;
-                    return (
-                      <button
-                        key={`inv-${invPeriod.name}`}
-                        type="button"
-                        className={isActive ? styles.miniAgendaInvoice : styles.miniAgendaInvoiceInactive}
-                        title={`${isActive ? "Aktif hari ini" : "Tidak aktif"}: ${invPeriod.name} (${formatDayMonthShort(invPeriod.start)} – ${formatDayMonthShort(invPeriod.end)})`}
-                        onClick={() => {
-                          handleSelectDate(invPeriod.start);
-                          setViewMode("month");
-                        }}
-                      >
-                        <span className={styles.miniAgendaTitle}>
-                          {isActive ? "● Invoice Aktif: " : "Invoice: "}
-                          {invPeriod.name} ({formatDayMonthShort(invPeriod.start)}–{formatDayMonthShort(invPeriod.end)})
-                        </span>
-                      </button>
-                    );
-                  })}
                   {monthAgendaItems.length === 0 && monthInvoicePeriods.length === 0 ? (
                     <span className={styles.miniAgendaEmpty}>Tidak ada agenda</span>
                   ) : (
-                    monthAgendaItems.map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        className={styles.miniAgendaItem}
-                        title={`${formatShortDate(ev)} — ${ev.title}`}
-                        onClick={() => {
-                          handleSelectDate(ev.event_date);
-                          setViewMode("month");
-                        }}
-                      >
-                        <span className={`${styles.miniAgendaDot} ${styles[`dot_${ev.category}`]}`} />
-                        <span className={styles.miniAgendaDate}>{formatDayMonthShort(ev.event_date)}</span>
-                        <span className={styles.miniAgendaTitle}>{ev.title}</span>
-                      </button>
-                    ))
+                    <>
+                      {monthAgendaItems.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          className={styles.miniAgendaItem}
+                          title={`${formatShortDate(ev)} — ${ev.title}`}
+                          onClick={() => {
+                            handleSelectDate(ev.event_date);
+                            setViewMode("month");
+                          }}
+                        >
+                          <span className={`${styles.miniAgendaDot} ${styles[`dot_${ev.category}`]}`} />
+                          <span className={styles.miniAgendaDate}>{formatDayMonthShort(ev.event_date)}</span>
+                          <span className={styles.miniAgendaTitle}>{ev.title}</span>
+                        </button>
+                      ))}
+                      {monthInvoicePeriods.map((invPeriod) => {
+                        const isActive = activeInvoicePeriod?.name === invPeriod.name;
+                        return (
+                          <button
+                            key={`inv-${invPeriod.name}`}
+                            type="button"
+                            className={isActive ? styles.miniAgendaInvoice : styles.miniAgendaInvoiceInactive}
+                            title={`${isActive ? "Aktif hari ini" : "Tidak aktif"}: ${invPeriod.name} (${formatDayMonthShort(invPeriod.start)} – ${formatDayMonthShort(invPeriod.end)})`}
+                            onClick={() => {
+                              handleSelectDate(invPeriod.start);
+                              setViewMode("month");
+                            }}
+                          >
+                            <span className={styles.miniAgendaTitle}>
+                              {isActive ? "● Invoice Aktif: " : "Invoice: "}
+                              {invPeriod.name} ({formatDayMonthShort(invPeriod.start)}–{formatDayMonthShort(invPeriod.end)})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </>
                   )}
                 </div>
               </div>
