@@ -27,6 +27,7 @@ import styles from "./Calendar.module.css";
 type EventCategory = "holiday" | "closing" | "operational" | "reminder";
 type EventScope = "role" | "personal";
 type ViewMode = "month" | "year" | "list";
+type CalendarStyle = "operational" | "original";
 
 interface OperationalEvent {
   id: number;
@@ -137,6 +138,46 @@ function buildMonthWeeks(year: number, monthIndex: number) {
   return weeks;
 }
 
+function buildRangeWeeks(startStr: string, endStr: string) {
+  const start = parseDateStr(startStr);
+  const end = parseDateStr(endStr);
+  const startDayMon = (start.getDay() + 6) % 7;
+  const cursor = new Date(start);
+  cursor.setDate(cursor.getDate() - startDayMon);
+
+  const weeks: { weekNumber: number; days: { date: Date; dateStr: string; inMonth: boolean; isSunday: boolean }[] }[] = [];
+  let guard = 0;
+
+  while (cursor <= end && guard < 8) {
+    const days = [];
+    for (let d = 0; d < 7; d++) {
+      const cellDate = new Date(cursor);
+      const cellStr = toDateStr(cellDate);
+      days.push({
+        date: cellDate,
+        dateStr: cellStr,
+        inMonth: cellStr >= startStr && cellStr <= endStr,
+        isSunday: d === 6,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    weeks.push({
+      weekNumber: getIsoWeek(days[3].date),
+      days,
+    });
+    guard++;
+  }
+
+  return weeks;
+}
+
+function formatDayMonthShort(dateStr: string): string {
+  return parseDateStr(dateStr).toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+  });
+}
+
 function getIsoWeeksInYear(year: number): { week: number; start: string; end: string }[] {
   const jan4 = new Date(year, 0, 4);
   const jan4DayMon = (jan4.getDay() + 6) % 7;
@@ -236,6 +277,7 @@ export default function OperationalCalendarPage() {
     : new Date();
 
   const [viewMode, setViewMode] = useState<ViewMode>("month");
+  const [calendarStyle, setCalendarStyle] = useState<CalendarStyle>("operational");
   const [year, setYear] = useState<number>(initialDate.getFullYear());
   const [monthIndex, setMonthIndex] = useState<number>(initialDate.getMonth());
   const [selectedDateStr, setSelectedDateStr] = useState<string>(toDateStr(initialDate));
@@ -305,7 +347,59 @@ export default function OperationalCalendarPage() {
     });
   }, [events, categoryFilter, searchText]);
 
-  const monthWeeks = useMemo(() => buildMonthWeeks(year, monthIndex), [year, monthIndex]);
+  // Deteksi periode buku aktif dari pasangan event "Buka Buku ..." dan "Tutup Buku ..."
+  const accountingPeriodRanges = useMemo(() => {
+    const map = new Map<string, { name: string; monthIndex: number; start: string; end: string; desc: string | null }>();
+    for (const ev of events) {
+      const openMatch = ev.title.match(/^Buka Buku\s+(.+)$/i);
+      if (openMatch) {
+        const rawName = openMatch[1].trim();
+        const key = rawName.toLowerCase();
+        const mIdx = MONTH_NAMES.findIndex((m) => rawName.toLowerCase().startsWith(m.toLowerCase()));
+        const cur = map.get(key) ?? { name: rawName, monthIndex: mIdx, start: ev.event_date, end: "", desc: ev.description };
+        cur.start = ev.event_date;
+        if (mIdx >= 0) cur.monthIndex = mIdx;
+        if (ev.description) cur.desc = ev.description;
+        map.set(key, cur);
+      }
+      const closeMatch = ev.title.match(/^Tutup Buku\s+(.+)$/i);
+      if (closeMatch) {
+        const rawName = closeMatch[1].trim();
+        const key = rawName.toLowerCase();
+        const mIdx = MONTH_NAMES.findIndex((m) => rawName.toLowerCase().startsWith(m.toLowerCase()));
+        const cur = map.get(key) ?? { name: rawName, monthIndex: mIdx, start: "", end: ev.event_date, desc: ev.description };
+        cur.end = ev.event_date;
+        if (mIdx >= 0) cur.monthIndex = mIdx;
+        if (!cur.desc && ev.description) cur.desc = ev.description;
+        map.set(key, cur);
+      }
+    }
+    return Array.from(map.values()).filter((p) => p.start && p.end);
+  }, [events]);
+
+  const getPeriodForMonthIndex = useCallback(
+    (mIdx: number) => accountingPeriodRanges.find((p) => p.monthIndex === mIdx) ?? null,
+    [accountingPeriodRanges],
+  );
+
+  const activeMonthPeriod = useMemo(
+    () => getPeriodForMonthIndex(monthIndex),
+    [getPeriodForMonthIndex, monthIndex],
+  );
+
+  const monthWeeks = useMemo(() => {
+    if (calendarStyle === "operational" && activeMonthPeriod) {
+      return buildRangeWeeks(activeMonthPeriod.start, activeMonthPeriod.end);
+    }
+    return buildMonthWeeks(year, monthIndex);
+  }, [calendarStyle, activeMonthPeriod, year, monthIndex]);
+
+  const activePeriodForSelectedDate = useMemo(
+    () => accountingPeriodRanges.find((p) => selectedDateStr >= p.start && selectedDateStr <= p.end) ?? null,
+    [accountingPeriodRanges, selectedDateStr],
+  );
+
+  const bulkYearIsoWeeks = useMemo(() => getIsoWeeksInYear(bulkYear), [bulkYear]);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, OperationalEvent[]>();
@@ -330,37 +424,6 @@ export default function OperationalCalendarPage() {
     () => eventsByDate.get(selectedDateStr) ?? [],
     [eventsByDate, selectedDateStr],
   );
-
-  // Deteksi periode buku aktif dari pasangan event "Buka Buku ..." dan "Tutup Buku ..."
-  const accountingPeriodRanges = useMemo(() => {
-    const map = new Map<string, { name: string; start: string; end: string; desc: string | null }>();
-    for (const ev of events) {
-      const openMatch = ev.title.match(/^Buka Buku\s+(.+)$/i);
-      if (openMatch) {
-        const key = openMatch[1].trim().toLowerCase();
-        const cur = map.get(key) ?? { name: openMatch[1].trim(), start: ev.event_date, end: "", desc: ev.description };
-        cur.start = ev.event_date;
-        if (ev.description) cur.desc = ev.description;
-        map.set(key, cur);
-      }
-      const closeMatch = ev.title.match(/^Tutup Buku\s+(.+)$/i);
-      if (closeMatch) {
-        const key = closeMatch[1].trim().toLowerCase();
-        const cur = map.get(key) ?? { name: closeMatch[1].trim(), start: "", end: ev.event_date, desc: ev.description };
-        cur.end = ev.event_date;
-        if (!cur.desc && ev.description) cur.desc = ev.description;
-        map.set(key, cur);
-      }
-    }
-    return Array.from(map.values()).filter((p) => p.start && p.end);
-  }, [events]);
-
-  const activePeriodForSelectedDate = useMemo(
-    () => accountingPeriodRanges.find((p) => selectedDateStr >= p.start && selectedDateStr <= p.end) ?? null,
-    [accountingPeriodRanges, selectedDateStr],
-  );
-
-  const bulkYearIsoWeeks = useMemo(() => getIsoWeeksInYear(bulkYear), [bulkYear]);
 
   const groupedByMonth = useMemo(() => {
     const groups = new Map<number, OperationalEvent[]>();
@@ -858,8 +921,31 @@ export default function OperationalCalendarPage() {
           >
             <ChevronRight size={16} />
           </Button>
+          {viewMode === "month" && calendarStyle === "operational" && activeMonthPeriod && (
+            <span className={styles.periodRangePill}>
+              Periode Tutup Buku: {formatDayMonthShort(activeMonthPeriod.start)} – {formatDayMonthShort(activeMonthPeriod.end)}
+            </span>
+          )}
         </div>
         <div className={styles.navQuick}>
+          {viewMode !== "list" && (
+            <div className={styles.styleToggle} role="group" aria-label="Style kalender">
+              <button
+                type="button"
+                className={`${styles.styleToggleBtn} ${calendarStyle === "operational" ? styles.styleToggleBtnActive : ""}`}
+                onClick={() => setCalendarStyle("operational")}
+              >
+                Kalender Operasional (Tutup Buku)
+              </button>
+              <button
+                type="button"
+                className={`${styles.styleToggleBtn} ${calendarStyle === "original" ? styles.styleToggleBtnActive : ""}`}
+                onClick={() => setCalendarStyle("original")}
+              >
+                Kalender Tahunan (Original)
+              </button>
+            </div>
+          )}
           <Button variant="secondary" size="sm" onClick={goToday}>
             Hari Ini
           </Button>
@@ -991,8 +1077,12 @@ export default function OperationalCalendarPage() {
       {viewMode === "year" && (
         <div className={styles.yearGrid}>
           {MONTH_NAMES.map((mName, mIdx) => {
-            const weeks = buildMonthWeeks(year, mIdx);
+            const period = calendarStyle === "operational" ? getPeriodForMonthIndex(mIdx) : null;
+            const weeks = period ? buildRangeWeeks(period.start, period.end) : buildMonthWeeks(year, mIdx);
             const monthEventCount = filteredEvents.filter((ev) => {
+              if (period) {
+                return ev.event_date >= period.start && ev.event_date <= period.end;
+              }
               const s = parseDateStr(ev.event_date);
               const e = ev.end_date ? parseDateStr(ev.end_date) : s;
               return (s.getFullYear() === year && s.getMonth() === mIdx)
@@ -1016,6 +1106,11 @@ export default function OperationalCalendarPage() {
                     {monthEventCount > 0 ? `${monthEventCount} agenda` : ""}
                   </span>
                 </div>
+                {period && (
+                  <div className={styles.miniMonthMeta}>
+                    {formatDayMonthShort(period.start)} – {formatDayMonthShort(period.end)}
+                  </div>
+                )}
                 <div className={styles.miniDaysHeader}>
                   {WEEKDAY_MINI.map((d, i) => (
                     <span key={i} style={i === 6 ? { color: "#dc2626" } : undefined}>{d}</span>

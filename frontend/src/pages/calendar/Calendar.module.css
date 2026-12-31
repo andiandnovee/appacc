@@ -170,6 +170,64 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.periodRangePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.28);
+}
+
+.styleToggle {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-elevated, rgba(148, 163, 184, 0.12));
+  border: 1px solid var(--border-default, #e2e8f0);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.styleToggleBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.styleToggleBtnActive {
+  background: #2563eb;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.3);
+}
+
+.miniMonthMeta {
+  font-size: 0.68rem;
+  color: #1d4ed8;
+  font-weight: 600;
+  padding: 4px 12px 0;
+}
+
+.dayCellClosingEdge {
+  background: rgba(37, 99, 235, 0.06);
+}
+
+.dayCellOpeningEdge {
+  background: rgba(217, 119, 6, 0.06);
 }
 
 /* Main Monthly Layout */
