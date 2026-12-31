@@ -226,6 +226,8 @@ Route::middleware('auth:api')->group(function () {
         Route::prefix('audit')->group(function () {
             Route::get('events', [AuditEventController::class, 'index']);
             Route::get('catalog', [AuditEventController::class, 'catalog']);
+            Route::get('status', [AuditEventController::class, 'status']);
+            Route::post('test-push', [AuditEventController::class, 'testPush']);
             Route::put('rules/{rule}', [AuditEventController::class, 'updateRule']);
         });
 

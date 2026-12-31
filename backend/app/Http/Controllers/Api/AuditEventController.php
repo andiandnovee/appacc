@@ -5,8 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditEvent;
 use App\Models\AuditNotificationRule;
+use App\Models\NotificationLog;
+use App\Models\User;
+use App\Models\UserDevice;
 use App\Services\AuditService;
+use App\Services\FcmService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Spatie\Permission\Models\Role;
 
@@ -83,6 +89,134 @@ class AuditEventController extends Controller
                 ->orderBy('business_domain')
                 ->orderBy('event_code')
                 ->get(),
+        ]);
+    }
+
+    public function status(FcmService $fcmService)
+    {
+        $queueConnection = (string) config('queue.default', 'sync');
+        $pendingJobs = null;
+        if ($queueConnection === 'database' && Schema::hasTable('jobs')) {
+            $pendingJobs = DB::table('jobs')->count();
+        }
+
+        $recentLogs = NotificationLog::query()
+            ->with(['user:id,name', 'auditEvent:id,event_code,description'])
+            ->latest()
+            ->limit(20)
+            ->get()
+            ->map(fn (NotificationLog $log) => [
+                'id' => $log->id,
+                'channel' => $log->channel,
+                'status' => $log->status,
+                'http_status' => $log->http_status,
+                'error_message' => $log->error_message,
+                'user_name' => $log->user?->name,
+                'event_code' => $log->auditEvent?->event_code,
+                'description' => $log->auditEvent?->description,
+                'sent_at' => $log->sent_at,
+                'created_at' => $log->created_at,
+            ]);
+
+        return response()->json([
+            'data' => [
+                'fcm' => [
+                    'enabled' => (bool) config('services.fcm.enabled'),
+                    'configured' => $fcmService->isConfigured(),
+                    'project_id' => config('services.fcm.project_id') ?: null,
+                    'web_link_base' => config('services.fcm.web_link_base') ?: null,
+                ],
+                'queue' => [
+                    'connection' => $queueConnection,
+                    'pending_jobs' => $pendingJobs,
+                ],
+                'devices' => [
+                    'total' => UserDevice::query()->count(),
+                    'active' => UserDevice::query()->where('is_active', true)->count(),
+                    'web_active' => UserDevice::query()->where('platform', 'web')->where('is_active', true)->count(),
+                ],
+                'rules' => [
+                    'total' => AuditNotificationRule::query()->count(),
+                    'active' => AuditNotificationRule::query()->where('is_active', true)->count(),
+                    'push_active' => AuditNotificationRule::query()->where('is_active', true)->where('notify_push', true)->count(),
+                ],
+                'roles' => Role::query()
+                    ->where('guard_name', 'api')
+                    ->orderBy('name')
+                    ->pluck('name')
+                    ->values(),
+                'users' => User::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'name']),
+                'recent_logs' => $recentLogs,
+            ],
+        ]);
+    }
+
+    public function testPush(Request $request, FcmService $fcmService, AuditService $auditService)
+    {
+        if (! $fcmService->isConfigured()) {
+            return response()->json([
+                'message' => 'FCM backend belum terkonfigurasi. Pastikan FIREBASE_PUSH_ENABLED, FIREBASE_PROJECT_ID, dan file service account sudah benar.',
+            ], 422);
+        }
+
+        $devices = UserDevice::query()
+            ->where('user_id', $request->user()->id)
+            ->where('is_active', true)
+            ->get();
+
+        if ($devices->isEmpty()) {
+            return response()->json([
+                'message' => 'Tidak ada perangkat aktif untuk akun ini. Buka halaman Notifikasi lalu aktifkan push browser terlebih dahulu.',
+            ], 422);
+        }
+
+        $event = $auditService->record('admin.push.test', [
+            'business_domain' => 'admin',
+            'action' => 'test',
+            'severity' => 'info',
+            'subject_label' => $request->user()->name,
+            'description' => 'Tes kirim push notification FCM dari halaman Audit Activity.',
+        ], $request);
+
+        $sent = 0;
+        $failed = 0;
+        $logs = [];
+
+        foreach ($devices as $device) {
+            $log = $fcmService->sendToDevice(
+                $device,
+                $event,
+                null,
+                'Tes Notifikasi APPACC',
+                'Push notification FCM berhasil terkirim ke perangkat ini.'
+            );
+
+            if ($log->status === 'sent') {
+                $sent++;
+            } else {
+                $failed++;
+            }
+
+            $logs[] = [
+                'id' => $log->id,
+                'status' => $log->status,
+                'http_status' => $log->http_status,
+                'error_message' => $log->error_message,
+                'platform' => $device->platform,
+            ];
+        }
+
+        return response()->json([
+            'message' => "Tes push selesai: {$sent} berhasil, {$failed} gagal.",
+            'data' => [
+                'attempted' => $devices->count(),
+                'sent' => $sent,
+                'failed' => $failed,
+                'logs' => $logs,
+            ],
         ]);
     }
 

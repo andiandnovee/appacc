@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Perapihan Audit Activity, pengaturan role penerima, dan status FCM admin
+
+- **Ringkasan:** halaman `/admin/audit-activity` dirapikan menjadi tiga tab (`Riwayat Event`, `Rule Notifikasi`, `Status FCM & Log`) memakai komponen `Tabs`. Tab `Rule Notifikasi` menambahkan filter rule, chip toggle cepat untuk `actor` dan seluruh role guard `api`, serta dropdown tambah user spesifik (`user:<id>`). Tab `Status FCM & Log` menampilkan status konfigurasi FCM, driver queue/pending jobs, device aktif, tombol tes kirim push, dan log `notification_logs` terbaru.
+- **Modul/file:** `backend/routes/api.php`, `backend/app/Http/Controllers/Api/AuditEventController.php`, `frontend/src/pages/admin/AuditActivity/index.tsx`, `frontend/src/pages/admin/AuditActivity/AuditActivity.module.css`, serta artefak `frontend/dist`.
+- **Dampak API/database/dependency:** menambah dua endpoint khusus `super-admin`: `GET /api/admin/audit/status` dan `POST /api/admin/audit/test-push`. Tidak ada perubahan schema database atau dependency.
+- **Status/verifikasi:** `php -l`, Pint, dan `route:list --path=admin/audit` lulus; ESLint `AuditActivity/index.tsx` lulus tanpa error; production build frontend (`vite build`) berhasil (peringatan chunk besar lama tetap muncul).
+
 ## 2026-12-23 — Perubahan sumber nilai Last KM pada logbook kendaraan
 
 - **Ringkasan:** perhitungan `last_km` per cost center pada `VehicleLogbookController::summary()` dan `lastKm()` diubah dari `end_km` tertinggi lintas waktu menjadi input terakhir (`year DESC, month DESC, updated_at DESC, id DESC`) pada periode sebelum bulan/tahun yang dipilih (atau periode sebelumnya terakhir yang memiliki data). Label UI ringkasan logbook disesuaikan dari `Last KM (All Time)` menjadi `Last KM (Sebelumnya)`.
