@@ -768,6 +768,80 @@
   margin: 0;
 }
 
+.periodBanner {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  color: var(--text-primary);
+}
+
+.periodBanner strong {
+  font-size: var(--text-xs);
+  color: #1d4ed8;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.periodBanner span {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.weekTableWrap {
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--border-default, #e2e8f0);
+  border-radius: 10px;
+}
+
+.weekTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.weekTable th,
+.weekTable td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border-default, #e2e8f0);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.weekTable th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated, #f8fafc);
+  font-weight: 700;
+  color: var(--text-secondary);
+  z-index: 1;
+}
+
+.weekTable tr:last-child td {
+  border-bottom: none;
+}
+
+.weekMiniSelect,
+.weekMiniDate {
+  border: 1px solid var(--border-default, #cbd5e1);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 0.76rem;
+  background: var(--bg-surface, #fff);
+  color: var(--text-primary);
+}
+
+.weekMiniSelect {
+  min-width: 68px;
+}
+
+.weekMiniDate {
+  width: 128px;
+}
+
 @media (max-width: 1100px) {
   .monthLayout {
     grid-template-columns: 1fr;

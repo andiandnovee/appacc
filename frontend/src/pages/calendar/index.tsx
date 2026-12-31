@@ -137,10 +137,58 @@ function buildMonthWeeks(year: number, monthIndex: number) {
   return weeks;
 }
 
-function eventOccursOnDate(event: OperationalEvent, dateStr: string): boolean {
-  const start = event.event_date;
-  const end = event.end_date || event.event_date;
-  return dateStr >= start && dateStr <= end;
+function getIsoWeeksInYear(year: number): { week: number; start: string; end: string }[] {
+  const jan4 = new Date(year, 0, 4);
+  const jan4DayMon = (jan4.getDay() + 6) % 7;
+  const week1Mon = new Date(year, 0, 4 - jan4DayMon);
+
+  const weeks: { week: number; start: string; end: string }[] = [];
+  const cursor = new Date(week1Mon);
+  for (let w = 1; w <= 53; w++) {
+    const start = new Date(cursor);
+    const end = new Date(cursor);
+    end.setDate(end.getDate() + 6);
+    const thursday = new Date(cursor);
+    thursday.setDate(thursday.getDate() + 3);
+    if (w === 53 && thursday.getFullYear() !== year) break;
+    weeks.push({ week: w, start: toDateStr(start), end: toDateStr(end) });
+    cursor.setDate(cursor.getDate() + 7);
+  }
+  return weeks;
+}
+
+interface PeriodDraftRow {
+  monthIndex: number;
+  startWeek: number;
+  endWeek: number;
+  startDate: string;
+  endDate: string;
+}
+
+function buildDefaultWeekPeriods(year: number): PeriodDraftRow[] {
+  const isoWeeks = getIsoWeeksInYear(year);
+  const maxWeek = isoWeeks.length;
+  const pattern445 = [4, 4, 5, 4, 4, 5, 4, 4, 5, 4, 4, maxWeek - 47];
+  let cursor = 1;
+
+  return MONTH_NAMES.map((_, idx) => {
+    const startWeek = Math.min(cursor, maxWeek);
+    const span = Math.max(1, pattern445[idx]);
+    const endWeek = Math.min(startWeek + span - 1, maxWeek);
+    cursor = endWeek + 1;
+
+    const sw = isoWeeks.find((w) => w.week === startWeek) ?? isoWeeks[0];
+    const ew = isoWeeks.find((w) => w.week === endWeek) ?? isoWeeks[isoWeeks.length - 1];
+
+    let startDate = sw.start;
+    let endDate = ew.end;
+    if (idx === 0) startDate = `${year}-01-01`;
+    if (idx === 5) endDate = `${year}-06-30`;
+    if (idx === 6) startDate = `${year}-07-01`;
+    if (idx === 11) endDate = `${year}-12-31`;
+
+    return { monthIndex: idx, startWeek, endWeek, startDate, endDate };
+  });
 }
 
 function formatReadableDate(dateStr: string): string {
@@ -205,9 +253,15 @@ export default function OperationalCalendarPage() {
   const [busyRemindId, setBusyRemindId] = useState<number | null>(null);
 
   const [bulkModalOpen, setBulkModalOpen] = useState<boolean>(false);
+  const [bulkTab, setBulkTab] = useState<"weeks" | "text">("weeks");
   const [bulkYear, setBulkYear] = useState<number>(Math.max(year + 1, 2028));
   const [bulkSource, setBulkSource] = useState<string>("");
+  const [bulkReminderDays, setBulkReminderDays] = useState<number>(2);
+  const [bulkReminderTime, setBulkReminderTime] = useState<string>("08:00");
   const [bulkText, setBulkText] = useState<string>("");
+  const [bulkPeriods, setBulkPeriods] = useState<PeriodDraftRow[]>(() =>
+    buildDefaultWeekPeriods(Math.max(year + 1, 2028)),
+  );
   const [bulkSaving, setBulkSaving] = useState<boolean>(false);
 
   const [pushPermission, setPushPermission] = useState(
@@ -276,6 +330,37 @@ export default function OperationalCalendarPage() {
     () => eventsByDate.get(selectedDateStr) ?? [],
     [eventsByDate, selectedDateStr],
   );
+
+  // Deteksi periode buku aktif dari pasangan event "Buka Buku ..." dan "Tutup Buku ..."
+  const accountingPeriodRanges = useMemo(() => {
+    const map = new Map<string, { name: string; start: string; end: string; desc: string | null }>();
+    for (const ev of events) {
+      const openMatch = ev.title.match(/^Buka Buku\s+(.+)$/i);
+      if (openMatch) {
+        const key = openMatch[1].trim().toLowerCase();
+        const cur = map.get(key) ?? { name: openMatch[1].trim(), start: ev.event_date, end: "", desc: ev.description };
+        cur.start = ev.event_date;
+        if (ev.description) cur.desc = ev.description;
+        map.set(key, cur);
+      }
+      const closeMatch = ev.title.match(/^Tutup Buku\s+(.+)$/i);
+      if (closeMatch) {
+        const key = closeMatch[1].trim().toLowerCase();
+        const cur = map.get(key) ?? { name: closeMatch[1].trim(), start: "", end: ev.event_date, desc: ev.description };
+        cur.end = ev.event_date;
+        if (!cur.desc && ev.description) cur.desc = ev.description;
+        map.set(key, cur);
+      }
+    }
+    return Array.from(map.values()).filter((p) => p.start && p.end);
+  }, [events]);
+
+  const activePeriodForSelectedDate = useMemo(
+    () => accountingPeriodRanges.find((p) => selectedDateStr >= p.start && selectedDateStr <= p.end) ?? null,
+    [accountingPeriodRanges, selectedDateStr],
+  );
+
+  const bulkYearIsoWeeks = useMemo(() => getIsoWeeksInYear(bulkYear), [bulkYear]);
 
   const groupedByMonth = useMemo(() => {
     const groups = new Map<number, OperationalEvent[]>();
@@ -431,57 +516,131 @@ export default function OperationalCalendarPage() {
     setBulkText((prev) => (prev.trim() ? `${prev.trim()}\n${lines.join("\n")}` : lines.join("\n")));
   };
 
+  const handleBulkYearChange = (nextYear: number) => {
+    const safeYear = Math.min(2100, Math.max(2024, nextYear || 2028));
+    setBulkYear(safeYear);
+    setBulkPeriods(buildDefaultWeekPeriods(safeYear));
+  };
+
+  const updateBulkPeriodWeek = (idx: number, field: "startWeek" | "endWeek", value: number) => {
+    setBulkPeriods((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const nextRow = { ...row, [field]: value };
+        if (nextRow.endWeek < nextRow.startWeek) {
+          if (field === "startWeek") nextRow.endWeek = value;
+          else nextRow.startWeek = value;
+        }
+        const sw = bulkYearIsoWeeks.find((w) => w.week === nextRow.startWeek);
+        const ew = bulkYearIsoWeeks.find((w) => w.week === nextRow.endWeek);
+        if (field === "startWeek" && sw) nextRow.startDate = sw.start;
+        if (field === "endWeek" && ew) nextRow.endDate = ew.end;
+        return nextRow;
+      }),
+    );
+  };
+
+  const updateBulkPeriodDate = (idx: number, field: "startDate" | "endDate", value: string) => {
+    setBulkPeriods((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row)),
+    );
+  };
+
   const handleBulkSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const lines = bulkText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !l.startsWith("#"));
-
-    if (lines.length === 0) {
-      addToast({ variant: "warning", title: "Isi minimal 1 baris jadwal terlebih dahulu." });
-      return;
-    }
 
     const parsedEvents: {
       event_date: string;
       end_date: string | null;
       title: string;
+      description?: string | null;
       category: EventCategory;
+      reminder_enabled: boolean;
+      reminder_days_before: number;
+      reminder_time: string;
     }[] = [];
 
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split("|").map((p) => p.trim());
-      if (parts.length < 2) {
-        addToast({
-          variant: "warning",
-          title: `Format baris ${i + 1} belum tepat. Gunakan: YYYY-MM-DD | Judul | kategori`,
-        });
+    if (bulkTab === "weeks") {
+      for (const row of bulkPeriods) {
+        if (!row.startDate || !row.endDate || row.endDate < row.startDate) {
+          addToast({
+            variant: "warning",
+            title: `Tanggal periode ${MONTH_NAMES[row.monthIndex]} tidak valid.`,
+          });
+          return;
+        }
+        const mName = MONTH_NAMES[row.monthIndex];
+        const desc = `Periode Buku ${mName} ${bulkYear} (W${row.startWeek}–W${row.endWeek}): ${row.startDate} s/d ${row.endDate}.`;
+        parsedEvents.push(
+          {
+            event_date: row.startDate,
+            end_date: null,
+            title: `Buka Buku ${mName} ${bulkYear}`,
+            description: desc,
+            category: "operational",
+            reminder_enabled: true,
+            reminder_days_before: bulkReminderDays,
+            reminder_time: bulkReminderTime || "08:00",
+          },
+          {
+            event_date: row.endDate,
+            end_date: null,
+            title: `Tutup Buku ${mName} ${bulkYear}`,
+            description: desc,
+            category: "closing",
+            reminder_enabled: true,
+            reminder_days_before: bulkReminderDays,
+            reminder_time: bulkReminderTime || "08:00",
+          },
+        );
+      }
+    } else {
+      const lines = bulkText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !l.startsWith("#"));
+
+      if (lines.length === 0) {
+        addToast({ variant: "warning", title: "Isi minimal 1 baris jadwal terlebih dahulu." });
         return;
       }
-      const datePart = parts[0];
-      const [startDate, endDate] = datePart.includes("..")
-        ? datePart.split("..").map((s) => s.trim())
-        : [datePart, ""];
 
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
-        addToast({
-          variant: "warning",
-          title: `Tanggal pada baris ${i + 1} harus berformat YYYY-MM-DD.`,
+      for (let i = 0; i < lines.length; i++) {
+        const parts = lines[i].split("|").map((p) => p.trim());
+        if (parts.length < 2) {
+          addToast({
+            variant: "warning",
+            title: `Format baris ${i + 1} belum tepat. Gunakan: YYYY-MM-DD | Judul | kategori`,
+          });
+          return;
+        }
+        const datePart = parts[0];
+        const [startDate, endDate] = datePart.includes("..")
+          ? datePart.split("..").map((s) => s.trim())
+          : [datePart, ""];
+
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+          addToast({
+            variant: "warning",
+            title: `Tanggal pada baris ${i + 1} harus berformat YYYY-MM-DD.`,
+          });
+          return;
+        }
+        const rawCat = (parts[2] || "holiday").toLowerCase();
+        const category: EventCategory = ["holiday", "closing", "operational", "reminder"].includes(rawCat)
+          ? (rawCat as EventCategory)
+          : "holiday";
+
+        parsedEvents.push({
+          event_date: startDate,
+          end_date: endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : null,
+          title: parts[1],
+          category,
+          reminder_enabled: true,
+          reminder_days_before: bulkReminderDays,
+          reminder_time: bulkReminderTime || "08:00",
         });
-        return;
       }
-      const rawCat = (parts[2] || "holiday").toLowerCase();
-      const category: EventCategory = ["holiday", "closing", "operational", "reminder"].includes(rawCat)
-        ? (rawCat as EventCategory)
-        : "holiday";
-
-      parsedEvents.push({
-        event_date: startDate,
-        end_date: endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : null,
-        title: parts[1],
-        category,
-      });
     }
 
     setBulkSaving(true);
@@ -612,7 +771,12 @@ export default function OperationalCalendarPage() {
             <Button
               variant="secondary"
               onClick={() => {
-                setBulkYear(Math.max(year + 1, 2028));
+                const nextY = Math.max(year + 1, 2028);
+                setBulkYear(nextY);
+                setBulkPeriods(buildDefaultWeekPeriods(nextY));
+                setBulkReminderDays(2);
+                setBulkReminderTime("08:00");
+                setBulkTab("weeks");
                 setBulkSource("");
                 setBulkModalOpen(true);
               }}
@@ -787,6 +951,17 @@ export default function OperationalCalendarPage() {
               <h3>{formatReadableDate(selectedDateStr)}</h3>
               <span>Minggu ke-{getIsoWeek(parseDateStr(selectedDateStr))}</span>
             </div>
+
+            {activePeriodForSelectedDate && (
+              <div className={styles.periodBanner}>
+                <strong>Periode Buku {activePeriodForSelectedDate.name}</strong>
+                <span>
+                  {parseDateStr(activePeriodForSelectedDate.start).toLocaleDateString("id-ID", { day: "2-digit", month: "short" })}
+                  {" – "}
+                  {parseDateStr(activePeriodForSelectedDate.end).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })}
+                </span>
+              </div>
+            )}
 
             <Button onClick={() => openCreateModal(selectedDateStr)}>
               <Plus size={16} /> Tambah Pengingat di Tanggal Ini
@@ -1137,17 +1312,34 @@ export default function OperationalCalendarPage() {
       <Modal
         isOpen={bulkModalOpen}
         onClose={() => setBulkModalOpen(false)}
-        size="lg"
+        size="xl"
         closeOnBackdrop
       >
         <form onSubmit={handleBulkSave}>
           <Modal.Header
             title="Tambah Kalender Tahun Baru & Tutup Buku"
-            subtitle="Tambahkan jadwal libur atau tutup buku bulanan untuk tahun berikutnya (default semua role Akunting)."
+            subtitle="Pilih Week awal–akhir tiap bulan (otomatis terhitung tanggalnya) atau tempel daftar libur nasional."
             onClose={() => setBulkModalOpen(false)}
           />
           <Modal.Body>
             <div className={styles.formGrid}>
+              <div className={styles.viewSwitcher} style={{ justifySelf: "start" }}>
+                <button
+                  type="button"
+                  className={`${styles.viewBtn} ${bulkTab === "weeks" ? styles.viewBtnActive : ""}`}
+                  onClick={() => setBulkTab("weeks")}
+                >
+                  Atur Buka–Tutup Buku per Week
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.viewBtn} ${bulkTab === "text" ? styles.viewBtnActive : ""}`}
+                  onClick={() => setBulkTab("text")}
+                >
+                  Paste Libur / Agenda Massal
+                </button>
+              </div>
+
               <div className={styles.formRow2}>
                 <div className={styles.formField}>
                   <label className={styles.formLabel} htmlFor="bulk-year">Tahun Kalender</label>
@@ -1158,7 +1350,7 @@ export default function OperationalCalendarPage() {
                     max={2100}
                     className={styles.inputControl}
                     value={bulkYear}
-                    onChange={(e) => setBulkYear(Number(e.target.value) || 2028)}
+                    onChange={(e) => handleBulkYearChange(Number(e.target.value))}
                   />
                 </div>
                 <div className={styles.formField}>
@@ -1174,34 +1366,128 @@ export default function OperationalCalendarPage() {
                 </div>
               </div>
 
-              <div className={styles.formField}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <label className={styles.formLabel} htmlFor="bulk-text">
-                    Daftar Jadwal (1 baris = 1 agenda)
-                  </label>
-                  <Button type="button" size="sm" variant="secondary" onClick={fillMonthlyClosingTemplate}>
-                    + Isi Tutup Buku Akhir Bulan {bulkYear}
-                  </Button>
+              <div className={styles.formRow2}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="bulk-hday">Antrian Notif / Push Default</label>
+                  <select
+                    id="bulk-hday"
+                    className={styles.selectControl}
+                    value={bulkReminderDays}
+                    onChange={(e) => setBulkReminderDays(Number(e.target.value))}
+                  >
+                    {H_DAY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
                 </div>
-                <textarea
-                  id="bulk-text"
-                  className={styles.textareaControl}
-                  style={{ minHeight: 190, fontFamily: "monospace", fontSize: "0.8rem" }}
-                  placeholder={[
-                    `${bulkYear}-01-01 | Tahun Baru ${bulkYear} | holiday`,
-                    `${bulkYear}-03-10..${bulkYear}-03-11 | Libur Panjang | holiday`,
-                    `${bulkYear}-06-30 | Semester Financial Report Closing | closing`,
-                  ].join("\n")}
-                  value={bulkText}
-                  onChange={(e) => setBulkText(e.target.value)}
-                  required
-                />
-                <p className={styles.sourceNote}>
-                  Format: <code>YYYY-MM-DD | Judul | kategori</code> (untuk rentang hari: <code>YYYY-MM-DD..YYYY-MM-DD</code>).
-                  Kategori: <code>holiday</code>, <code>closing</code>, <code>operational</code>, <code>reminder</code>.
-                  Duplikat pada tanggal &amp; judul yang sama otomatis dilewati.
-                </p>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="bulk-time">Jam Pengingat</label>
+                  <input
+                    id="bulk-time"
+                    type="time"
+                    className={styles.inputControl}
+                    value={bulkReminderTime}
+                    onChange={(e) => setBulkReminderTime(e.target.value)}
+                  />
+                </div>
               </div>
+
+              {bulkTab === "weeks" ? (
+                <div className={styles.formField}>
+                  <div className={styles.weekTableWrap}>
+                    <table className={styles.weekTable}>
+                      <thead>
+                        <tr>
+                          <th>Periode</th>
+                          <th>Dari Week</th>
+                          <th>Sampai Week</th>
+                          <th>Tgl Buka Buku</th>
+                          <th>Tgl Tutup Buku</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bulkPeriods.map((row, idx) => (
+                          <tr key={row.monthIndex}>
+                            <td><strong>{MONTH_NAMES[row.monthIndex]}</strong></td>
+                            <td>
+                              <select
+                                className={styles.weekMiniSelect}
+                                value={row.startWeek}
+                                onChange={(e) => updateBulkPeriodWeek(idx, "startWeek", Number(e.target.value))}
+                              >
+                                {bulkYearIsoWeeks.map((w) => (
+                                  <option key={w.week} value={w.week}>W{w.week}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td>
+                              <select
+                                className={styles.weekMiniSelect}
+                                value={row.endWeek}
+                                onChange={(e) => updateBulkPeriodWeek(idx, "endWeek", Number(e.target.value))}
+                              >
+                                {bulkYearIsoWeeks.map((w) => (
+                                  <option key={w.week} value={w.week}>W{w.week}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td>
+                              <input
+                                type="date"
+                                className={styles.weekMiniDate}
+                                value={row.startDate}
+                                onChange={(e) => updateBulkPeriodDate(idx, "startDate", e.target.value)}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="date"
+                                className={styles.weekMiniDate}
+                                value={row.endDate}
+                                onChange={(e) => updateBulkPeriodDate(idx, "endDate", e.target.value)}
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className={styles.sourceNote}>
+                    Default otomatis pola 4–4–5 (Juni berakhir 30 Jun, Desember berakhir 31 Des).
+                    Ubah Week atau tanggal jika pola tahun {bulkYear} berbeda. Semua 24 agenda (12 Buka + 12 Tutup Buku)
+                    otomatis dikirim ke role <strong>accounting</strong> dengan pengingat <strong>H-{bulkReminderDays}</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div className={styles.formField}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <label className={styles.formLabel} htmlFor="bulk-text">
+                      Daftar Jadwal (1 baris = 1 agenda)
+                    </label>
+                    <Button type="button" size="sm" variant="secondary" onClick={fillMonthlyClosingTemplate}>
+                      + Isi Tutup Buku Akhir Bulan {bulkYear}
+                    </Button>
+                  </div>
+                  <textarea
+                    id="bulk-text"
+                    className={styles.textareaControl}
+                    style={{ minHeight: 190, fontFamily: "monospace", fontSize: "0.8rem" }}
+                    placeholder={[
+                      `${bulkYear}-01-01 | Tahun Baru ${bulkYear} | holiday`,
+                      `${bulkYear}-03-10..${bulkYear}-03-11 | Libur Panjang | holiday`,
+                      `${bulkYear}-06-30 | Semester Financial Report Closing | closing`,
+                    ].join("\n")}
+                    value={bulkText}
+                    onChange={(e) => setBulkText(e.target.value)}
+                    required={bulkTab === "text"}
+                  />
+                  <p className={styles.sourceNote}>
+                    Format: <code>YYYY-MM-DD | Judul | kategori</code> (untuk rentang hari: <code>YYYY-MM-DD..YYYY-MM-DD</code>).
+                    Kategori: <code>holiday</code>, <code>closing</code>, <code>operational</code>, <code>reminder</code>.
+                    Duplikat pada tanggal &amp; judul yang sama otomatis dilewati.
+                  </p>
+                </div>
+              )}
             </div>
           </Modal.Body>
           <Modal.Footer>
@@ -1209,7 +1495,7 @@ export default function OperationalCalendarPage() {
               Batal
             </Button>
             <Button type="submit" loading={bulkSaving}>
-              Simpan Kalender {bulkYear}
+              {bulkTab === "weeks" ? `Simpan 12 Periode ${bulkYear}` : `Simpan Kalender ${bulkYear}`}
             </Button>
           </Modal.Footer>
         </form>
