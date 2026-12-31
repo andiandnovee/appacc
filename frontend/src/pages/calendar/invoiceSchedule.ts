@@ -236,3 +236,30 @@ export function matchInvoiceEvent(title: string): { kind: "receipt" | "payment";
   }
   return null;
 }
+
+export function fromRoman(roman: string): number {
+  const clean = roman.trim().toUpperCase();
+  const map: Record<string, number> = { I: 1, V: 5, X: 10 };
+  let total = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const cur = map[clean[i]] ?? 0;
+    const next = map[clean[i + 1]] ?? 0;
+    if (cur < next) total -= cur;
+    else total += cur;
+  }
+  return total > 0 ? total : 1;
+}
+
+export function parseInvoicePeriodAnchor(
+  periodName: string,
+): { stageIndex: number; monthIndex: number; year: number } | null {
+  const match = periodName.trim().match(/^([IVX]+)\s+([A-Za-z]+)\s+(\d{4})$/i);
+  if (!match) return null;
+  const stageIndex = fromRoman(match[1]);
+  const monthIndex = INVOICE_MONTH_NAMES.findIndex(
+    (m) => m.toLowerCase() === match[2].toLowerCase(),
+  );
+  if (monthIndex < 0) return null;
+  const year = Number(match[3]);
+  return { stageIndex, monthIndex, year };
+}

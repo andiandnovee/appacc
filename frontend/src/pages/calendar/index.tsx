@@ -29,6 +29,7 @@ import {
   INVOICE_WEEKDAY_OPTIONS,
   generateInvoiceSchedule,
   matchInvoiceEvent,
+  parseInvoicePeriodAnchor,
   toRoman,
   type InvoicePeriodDraft,
   type InvoiceStageConfig,
@@ -336,8 +337,9 @@ export default function OperationalCalendarPage() {
   const [invoicePeriodCount, setInvoicePeriodCount] = useState<number>(24);
   const [invoiceSkipHolidays, setInvoiceSkipHolidays] = useState<boolean>(true);
   const [invoiceReplaceExisting, setInvoiceReplaceExisting] = useState<boolean>(true);
-  const [invoiceReminderEnabled, setInvoiceReminderEnabled] = useState<boolean>(false);
-  const [invoiceReminderDays, setInvoiceReminderDays] = useState<number>(1);
+  const [invoiceReplaceFromDate, setInvoiceReplaceFromDate] = useState<string>("");
+  const [invoiceReminderEnabled, setInvoiceReminderEnabled] = useState<boolean>(true);
+  const [invoiceReminderDays, setInvoiceReminderDays] = useState<number>(0);
   const [invoiceReminderTime, setInvoiceReminderTime] = useState<string>("08:00");
   const [invoiceHolidaySet, setInvoiceHolidaySet] = useState<Set<string>>(() => new Set());
   const [invoiceDrafts, setInvoiceDrafts] = useState<InvoicePeriodDraft[]>([]);
@@ -922,30 +924,92 @@ export default function OperationalCalendarPage() {
     ],
   );
 
-  const openInvoiceModal = async () => {
-    const startStr = `${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
-    const endStr = `${year}-12-31`;
-    const nextMonthIdx = (monthIndex + 1) % 12;
-    const nextMonthYear = monthIndex === 11 ? year + 1 : year;
-    const defaultStages: InvoiceStageConfig[] = [
-      { id: "stage-1", targetDay: 1 },
-      { id: "stage-2", targetDay: 15 },
-    ];
+  const openInvoiceModal = async (shiftFromEvent?: OperationalEvent) => {
+    const fallbackStart = `${year}-${String(monthIndex + 1).padStart(2, "0")}-01`;
+    const startStr = shiftFromEvent ? shiftFromEvent.event_date : fallbackStart;
+    const baseYear = Number(startStr.slice(0, 4)) || year;
+
+    let savedConfig: {
+      stages?: InvoiceStageConfig[];
+      workingDaysOfWeek?: number[];
+      receiptDaysOfWeek?: number[];
+      receiptsPerPeriod?: number;
+      skipHolidays?: boolean;
+      reminderEnabled?: boolean;
+      reminderDaysBefore?: number;
+      reminderTime?: string;
+      endDate?: string | null;
+    } = {};
+
+    try {
+      const cfgRes = await api.get<{ data?: typeof savedConfig }>("/calendar/invoice-config");
+      if (cfgRes.data?.data) {
+        savedConfig = cfgRes.data.data;
+      }
+    } catch {
+      // Pakai default jika gagal memuat pengaturan tersimpan
+    }
+
+    const stages: InvoiceStageConfig[] =
+      savedConfig.stages && savedConfig.stages.length > 0
+        ? savedConfig.stages
+        : [
+          { id: "stage-1", targetDay: 1 },
+          { id: "stage-2", targetDay: 15 },
+        ];
+    const workingDays = savedConfig.workingDaysOfWeek && savedConfig.workingDaysOfWeek.length > 0
+      ? savedConfig.workingDaysOfWeek
+      : [1, 2, 3, 4, 5];
+    const receiptDays = savedConfig.receiptDaysOfWeek && savedConfig.receiptDaysOfWeek.length > 0
+      ? savedConfig.receiptDaysOfWeek
+      : [2, 4];
+    const perPeriod = savedConfig.receiptsPerPeriod ?? 4;
+    const skipHolidays = savedConfig.skipHolidays ?? true;
+    const reminderEnabled = savedConfig.reminderEnabled ?? true;
+    const reminderDays = savedConfig.reminderDaysBefore ?? 0;
+    const reminderTime = savedConfig.reminderTime ?? "08:00";
+
+    const endStr = savedConfig.endDate && savedConfig.endDate >= startStr
+      ? savedConfig.endDate
+      : `${baseYear}-12-31`;
+
+    const parsedAnchor = shiftFromEvent
+      ? (() => {
+        const matched = matchInvoiceEvent(shiftFromEvent.title);
+        return matched ? parseInvoicePeriodAnchor(matched.periodName) : null;
+      })()
+      : null;
+
+    const nextMonthIdx = parsedAnchor
+      ? parsedAnchor.monthIndex
+      : (monthIndex + 1) % 12;
+    const nextMonthYear = parsedAnchor
+      ? parsedAnchor.year
+      : (monthIndex === 11 ? year + 1 : year);
+    const startStage = parsedAnchor
+      ? Math.min(stages.length, Math.max(1, parsedAnchor.stageIndex))
+      : 1;
+    const periodCount = stages.length * 12;
+
     setInvoiceStartDate(startStr);
+    setInvoiceReplaceFromDate(shiftFromEvent ? shiftFromEvent.event_date : "");
     setInvoiceEndDate(endStr);
     setInvoiceStartMonth(nextMonthIdx);
     setInvoiceStartYear(nextMonthYear);
-    setInvoiceStartStage(1);
-    setInvoicePeriodCount(defaultStages.length * 12);
-    setInvoiceStages(defaultStages);
-    setInvoiceWorkingDays([1, 2, 3, 4, 5]);
-    setInvoiceDays([2, 4]);
-    setInvoicePerPeriod(4);
-    setInvoiceSkipHolidays(true);
+    setInvoiceStartStage(startStage);
+    setInvoicePeriodCount(periodCount);
+    setInvoiceStages(stages);
+    setInvoiceWorkingDays(workingDays);
+    setInvoiceDays(receiptDays);
+    setInvoicePerPeriod(perPeriod);
+    setInvoiceSkipHolidays(skipHolidays);
     setInvoiceReplaceExisting(true);
+    setInvoiceReminderEnabled(reminderEnabled);
+    setInvoiceReminderDays(reminderDays);
+    setInvoiceReminderTime(reminderTime);
     setInvoiceModalOpen(true);
 
-    const holidays = await fetchHolidaysForYears(year);
+    const holidays = await fetchHolidaysForYears(baseYear);
     setInvoiceHolidaySet(holidays);
     setInvoiceDrafts(
       generateInvoiceSchedule(
@@ -954,13 +1018,13 @@ export default function OperationalCalendarPage() {
           endDate: endStr,
           startMonthIndex: nextMonthIdx,
           startYear: nextMonthYear,
-          startStageIndex: 1,
-          periodCount: defaultStages.length * 12,
-          workingDaysOfWeek: [1, 2, 3, 4, 5],
-          receiptDaysOfWeek: [2, 4],
-          receiptsPerPeriod: 4,
-          skipHolidays: true,
-          stages: defaultStages,
+          startStageIndex: startStage,
+          periodCount,
+          workingDaysOfWeek: workingDays,
+          receiptDaysOfWeek: receiptDays,
+          receiptsPerPeriod: perPeriod,
+          skipHolidays,
+          stages,
         },
         holidays,
       ),
@@ -1136,13 +1200,30 @@ export default function OperationalCalendarPage() {
 
     setInvoiceSaving(true);
     try {
+      const replaceStart = invoiceReplaceFromDate && invoiceReplaceFromDate < invoiceStartDate
+        ? invoiceReplaceFromDate
+        : invoiceStartDate;
+
       if (invoiceReplaceExisting) {
         await api.post("/calendar/events/reset-invoice", {
-          from_date: invoiceStartDate,
+          from_date: replaceStart,
           to_date: invoiceEndDate || null,
           target_role: "accounting",
         });
       }
+
+      // Simpan pengaturan generate terakhir agar mudah dipakai ulang / digeser
+      await api.put("/calendar/invoice-config", {
+        stages: invoiceStages,
+        workingDaysOfWeek: invoiceWorkingDays,
+        receiptDaysOfWeek: invoiceDays,
+        receiptsPerPeriod: invoicePerPeriod,
+        skipHolidays: invoiceSkipHolidays,
+        reminderEnabled: invoiceReminderEnabled,
+        reminderDaysBefore: invoiceReminderDays,
+        reminderTime: invoiceReminderTime || "08:00",
+        endDate: invoiceEndDate || null,
+      });
 
       // Kirim per chunk 150 agar aman di bawah batas validasi bulk (max 200)
       let totalCreated = 0;
@@ -1238,6 +1319,15 @@ export default function OperationalCalendarPage() {
         </span>
       </div>
       <div className={styles.agendaActions}>
+        {canManageAccounting && matchInvoiceEvent(ev.title)?.kind === "receipt" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void openInvoiceModal(ev)}
+          >
+            <RotateCcw size={13} /> Geser dari Sini
+          </Button>
+        )}
         <Button
           size="sm"
           variant="secondary"

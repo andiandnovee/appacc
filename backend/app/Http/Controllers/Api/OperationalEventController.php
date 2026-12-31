@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\OperationalEvent;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\OperationalCalendarReminderService;
 use Illuminate\Http\Request;
@@ -268,6 +269,68 @@ class OperationalEventController extends Controller
             'data' => [
                 'deleted' => $deleted,
             ],
+        ]);
+    }
+
+    public function getInvoiceConfig()
+    {
+        $raw = Setting::query()->where('key', 'calendar_invoice_config')->value('value');
+        $config = is_string($raw) ? json_decode($raw, true) : null;
+
+        if (! is_array($config)) {
+            $config = [
+                'stages' => [
+                    ['id' => 'stage-1', 'targetDay' => 1],
+                    ['id' => 'stage-2', 'targetDay' => 15],
+                ],
+                'workingDaysOfWeek' => [1, 2, 3, 4, 5],
+                'receiptDaysOfWeek' => [2, 4],
+                'receiptsPerPeriod' => 4,
+                'skipHolidays' => true,
+                'reminderEnabled' => true,
+                'reminderDaysBefore' => 0,
+                'reminderTime' => '08:00',
+            ];
+        }
+
+        return response()->json(['data' => $config]);
+    }
+
+    public function saveInvoiceConfig(Request $request)
+    {
+        $user = $request->user();
+        $userRoles = $this->normalizedRoles($user);
+
+        if (! $this->canManageRoleScope($userRoles)) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses untuk menyimpan pengaturan jadwal invoice.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'stages' => ['required', 'array', 'min:1', 'max:10'],
+            'stages.*.id' => ['required', 'string', 'max:60'],
+            'stages.*.targetDay' => ['required', 'integer', 'min:1', 'max:31'],
+            'workingDaysOfWeek' => ['required', 'array', 'min:1', 'max:7'],
+            'workingDaysOfWeek.*' => ['integer', 'min:0', 'max:6'],
+            'receiptDaysOfWeek' => ['required', 'array', 'min:1', 'max:7'],
+            'receiptDaysOfWeek.*' => ['integer', 'min:0', 'max:6'],
+            'receiptsPerPeriod' => ['required', 'integer', 'min:1', 'max:20'],
+            'skipHolidays' => ['required', 'boolean'],
+            'reminderEnabled' => ['required', 'boolean'],
+            'reminderDaysBefore' => ['required', 'integer', 'min:0', 'max:30'],
+            'reminderTime' => ['required', 'date_format:H:i'],
+            'endDate' => ['nullable', 'date'],
+        ]);
+
+        Setting::updateOrCreate(
+            ['key' => 'calendar_invoice_config'],
+            ['value' => json_encode($validated)]
+        );
+
+        return response()->json([
+            'message' => 'Pengaturan jadwal invoice berhasil disimpan.',
+            'data' => $validated,
         ]);
     }
 

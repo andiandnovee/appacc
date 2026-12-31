@@ -79,6 +79,8 @@ Route::middleware('auth:api')->group(function () {
         Route::post('events', [OperationalEventController::class, 'store']);
         Route::post('events/bulk', [OperationalEventController::class, 'bulkStore']);
         Route::post('events/reset-invoice', [OperationalEventController::class, 'resetInvoiceSchedule']);
+        Route::get('invoice-config', [OperationalEventController::class, 'getInvoiceConfig']);
+        Route::put('invoice-config', [OperationalEventController::class, 'saveInvoiceConfig']);
         Route::get('events/{event}', [OperationalEventController::class, 'show']);
         Route::put('events/{event}', [OperationalEventController::class, 'update']);
         Route::delete('events/{event}', [OperationalEventController::class, 'destroy']);

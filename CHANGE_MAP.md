@@ -1,5 +1,12 @@
 # Peta Perubahan Aktif
 
+## 2026-12-31 — Persistensi pengaturan jadwal invoice, default push Hari H, dan Geser dari Sini
+
+- **Ringkasan:** mengaktifkan push reminder default pada **Hari H (`H-0`, `08:00`)** untuk setiap tanggal penerimaan invoice, menyimpan pengaturan generator terakhir ke tabel `settings` (`calendar_invoice_config`), serta menambahkan tombol **Geser dari Sini** pada panel samping tanggal penerimaan invoice untuk memajukan/memundurkan jadwal mulai tanggal tertentu sehingga periode setelahnya otomatis bergeser mengikuti pengaturan tersimpan. Penggantian otomatis memakai tanggal paling awal antara tanggal asli dan tanggal baru agar tidak meninggalkan jadwal duplikat saat digeser mundur maupun maju.
+- **Modul/file:** `backend/app/Http/Controllers/Api/OperationalEventController.php`, `backend/routes/api.php`, `frontend/src/pages/calendar/invoiceSchedule.ts`, `frontend/src/pages/calendar/index.tsx`, dan artefak `frontend/dist`.
+- **Dampak API/database/dependency:** menambah endpoint `GET` dan `PUT /api/calendar/invoice-config` di bawah `auth:api` (simpan dibatasi role `super-admin`, `admin`, `accounting`). Tidak ada migration atau dependency baru; memakai tabel `settings`.
+- **Status/verifikasi:** `php -l`, Pint (2 file), `route:list --path=calendar`, ESLint (`index.tsx` & `invoiceSchedule.ts`), dan production build frontend (`vite build`) lulus.
+
 ## 2026-12-31 — Perbaikan `Button type="submit"` dan layout footer `Modal` di dalam `<form>`
 
 - **Ringkasan:** memperbaiki komponen shared `Button` agar `type="submit"` tidak tertimpa menjadi `type="button"` (sebelumnya `type: "button"` dipasang setelah `...restProps`, sehingga seluruh tombol submit modal tidak memicu `onSubmit`), serta menambahkan aturan `.panel > form` (flex column + `min-height: 0`) pada `Modal.module.css` agar `Modal.Body` dapat scroll dan `Modal.Footer` selalu terlihat.
