@@ -65,7 +65,8 @@ const App: FC = (): ReactElement => {
             {/* ── Protected ───────────────────────────── */}
             <Route element={<ProtectedRoute />}>
               <Route element={<DashboardLayout />}>
-                <Route path="/" element={<Home />} />
+                <Route path="/" element={<OperationalCalendar />} />
+                <Route path="/dashboard" element={<Home />} />
                 <Route path="/users" element={<Users />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/notifications" element={<Notifications />} />
